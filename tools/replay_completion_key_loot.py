@@ -19,6 +19,10 @@ loot_source = (root / "src/Ai/Dungeon/DungeonClear/Util/DcLootPolicy.cpp").read_
 owned_start = loot_source.index("            uint32 const key = DcCompletionLoot::KeyForChest(go->GetEntry());")
 owned_end = loot_source.index("keep = false;", owned_start) + len("keep = false;")
 owned_filter = loot_source[owned_start:owned_end]
+# The bag-room test in CorpseHasTakeableLoot, compiled as it stands.
+bag_end = loot_source.index("continue;  // would take it, but nowhere to put it")
+bag_start = loot_source.rindex("        if (", 0, bag_end)
+bag_filter = loot_source[bag_start:bag_end + len("continue;")]
 pickup_start = source.index("    missing.erase(std::remove_if(missing.begin(), missing.end(), [&](ObjectGuid guid)", opening)
 pickup_end = source.index("    GameObject* go =", pickup_start)
 pickup = source[pickup_start:pickup_end]
@@ -63,6 +67,20 @@ bool KeepChest(Chest* go, Holder* bot)
 '''
 owned_suffix = r'''
     return keep;
+}
+'''
+bag_prefix = r'''
+struct Proto { unsigned BagFamily; };
+// True when the real bag-room line refuses the item.
+bool BagsRefuse(bool bagsFull, Proto const* proto)
+{
+    for (int once = 0; once < 1; ++once)
+    {
+'''
+bag_suffix = r'''
+        return false;
+    }
+    return true;
 }
 '''
 pickup_prefix = r'''
@@ -115,6 +133,17 @@ int main()
     assert((absent == std::vector<ObjectGuid>{2, 3}) && pickupLogs == 1);
     Reconcile(absent, run, &driver);
     assert(pickupLogs == 1);
+    // wow-overseer#812: a member whose bags read 100 percent full skipped
+    // Pusillin's corpse, though the Crescent Key goes to the keyring, which
+    // "bag space" does not count. A keyring item is not refused for full bags.
+    Proto const crescentKey{0x100}, runecloth{0};
+    if (BagsRefuse(true, &crescentKey))
+    {
+        std::cerr << "full bags skipped a corpse whose key goes to the keyring\n";
+        return 1;
+    }
+    assert(BagsRefuse(true, &runecloth));
+    assert(!BagsRefuse(false, &runecloth) && !BagsRefuse(false, &crescentKey));
     using namespace DcCompletionLoot;
     Inputs in;
     in.started = in.needsKey = in.chestPresent = true;
@@ -154,6 +183,7 @@ with tempfile.TemporaryDirectory() as directory:
     cpp = Path(directory) / "completion.cpp"
     binary = Path(directory) / "completion"
     cpp.write_text(prefix + action + owned_prefix + owned_filter + owned_suffix +
+                   bag_prefix + bag_filter + bag_suffix +
                    pickup_prefix + pickup + pickup_suffix + suffix)
     subprocess.run(
         ["g++", "-std=c++17", "-Wall", "-Wextra", "-I",
