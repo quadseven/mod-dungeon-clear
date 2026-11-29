@@ -363,7 +363,8 @@ bool DcLootPolicy::CorpseHasTakeableLoot(Player* bot, Creature* creature, uint32
         if (!questItem && !doorKey && proto->Quality < minQuality)
             continue;
 
-        if (bagsFull)
+        // A keyring item (the Crescent Key) still fits when the bags are full.
+        if (DcCompletionLoot::FullBagsRefuse(bagsFull, proto->BagFamily))
             continue;  // would take it, but nowhere to put it
 
         return true;  // at least one item worth a stop

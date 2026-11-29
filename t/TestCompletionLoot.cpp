@@ -90,3 +90,15 @@ TEST(DcCompletionLoot, AlreadyOwnedKeyNeverStartsAnApproach)
     in.needsKey = false;
     EXPECT_EQ(DcCompletionLoot::Decide(in), DcCompletionLoot::Step::Finish);
 }
+
+// wow-overseer#812: "bag space" counts the bags, never the keyring. A member
+// whose bags read full skipped Pusillin's corpse and was left without the
+// Crescent Key (bag family 0x100). Full bags still rule out a bag item.
+TEST(DcCompletionLoot, FullBagsDoNotRuleOutAKeyringItem)
+{
+    EXPECT_FALSE(DcCompletionLoot::FullBagsRefuse(true, 0x100));   // Crescent Key
+    EXPECT_FALSE(DcCompletionLoot::FullBagsRefuse(true, 0x100 | 0x1));
+    EXPECT_TRUE(DcCompletionLoot::FullBagsRefuse(true, 0));         // Runecloth
+    EXPECT_FALSE(DcCompletionLoot::FullBagsRefuse(false, 0));
+    EXPECT_FALSE(DcCompletionLoot::FullBagsRefuse(false, 0x100));
+}

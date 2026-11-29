@@ -19,6 +19,20 @@ namespace DcCompletionLoot
         return item == 7146 || item == 18266 || item == 18249;
     }
 
+    // Bag family mask of the keyring (the core's BAG_FAMILY_MASK_KEYS).
+    constexpr std::uint32_t BAG_FAMILY_KEYS = 0x100;
+
+    // Do full bags rule this item out of a corpse stop? playerbots "bag space"
+    // counts the bags and never the keyring, so 100 percent full says nothing
+    // about an item that goes to the keyring (the Crescent Key and every other
+    // key). wow-overseer#812: a member with full bags skipped Pusillin's corpse
+    // and was the one member of the run left without the Crescent Key. The
+    // core's own store check still refuses an item there is no room for.
+    constexpr bool FullBagsRefuse(bool bagsFull, std::uint32_t bagFamily)
+    {
+        return bagsFull && (bagFamily & BAG_FAMILY_KEYS) == 0;
+    }
+
     constexpr float MAX_APPROACH_YARDS = 40.0f;
     constexpr std::uint32_t BUDGET_MS = 15000;
 
