@@ -802,3 +802,59 @@ TEST(DcRezDecisionTest, AClassThatCannotResurrectIsNeverARezzer)
 {
     EXPECT_FALSE(CanRezFromSpellbook(false, true, true));
 }
+
+// ---- the clocks across the millisecond timer wrap ---------------------------------
+//
+// getMSTime() is a 32-bit millisecond counter that wraps about every 49.7 days of
+// uptime. Each hold below exists so that something nothing clears cannot hang the run.
+// A clock stamped just before the wrap and read just after it must still count the
+// time that passed: unsigned subtraction on the same monotonic clock is correct across
+// the wrap. Reading `now < since` as "no time has passed" instead keeps every one of
+// these holds open until the counter climbs back past the stamp, about 49.7 days later.
+// The recovery timeout (TimedOut) and the glue's own block clock (IsPending) already
+// subtract this way.
+
+TEST(DcRezDecisionTest, TheFlagHoldCeilingSurvivesTheMsTimerWrap)
+{
+    auto in = FloorInputs();
+    in.anySurvivorCombatFlagged = true;
+    in.noRezzerSinceMs = 0xFFFFF000u;  // 4096ms before the wrap
+    in.nowMs = 55904;                  // 60000ms elapsed
+    Result const r = Decide(in, NoRezzerParty());
+    EXPECT_EQ(r.outcome, Outcome::Hold);
+    EXPECT_EQ(r.reason, Reason::NoRezzer) << "the flag hold must still hit its ceiling";
+
+    in.nowMs = 55903;  // 1ms short of the ceiling
+    EXPECT_EQ(Decide(in, NoRezzerParty()).reason, Reason::NoRezzerInFight);
+}
+
+TEST(DcRezDecisionTest, TheQuietGraceSurvivesTheMsTimerWrap)
+{
+    auto in = FloorInputs();
+    in.noRezzerHoldMaxMs = 0;            // no ceiling: only the quiet clock can settle it
+    in.noRezzerQuietSinceMs = 0xFFFFF000u;  // 4096ms before the wrap
+    in.nowMs = 7904;                        // 12000ms elapsed
+    Result const r = Decide(in, NoRezzerParty());
+    EXPECT_EQ(r.outcome, Outcome::Hold);
+    EXPECT_EQ(r.reason, Reason::NoRezzer) << "a quiet that has held its grace counts";
+
+    in.nowMs = 7903;  // 1ms short of the grace
+    EXPECT_EQ(Decide(in, NoRezzerParty()).reason, Reason::NoRezzerInFight);
+}
+
+TEST(DcRezDecisionTest, TheBlockedWaitSurvivesTheMsTimerWrap)
+{
+    auto party = BaseParty();
+    party[2].isDead = true;
+    Inputs in = BaseInputs();
+    in.rezBlocked = true;
+    in.blockedHoldMaxMs = 20000;
+    in.blockedSinceMs = 0xFFFFF000u;  // 4096ms before the wrap
+    in.nowMs = 15904;                 // 20000ms elapsed
+    Result const r = Decide(in, party);
+    EXPECT_EQ(r.outcome, Outcome::None);
+    EXPECT_EQ(r.reason, Reason::BlockedStandDown) << "a block that outlived its wait stands down";
+
+    in.nowMs = 15903;  // 1ms short of the wait
+    EXPECT_EQ(Decide(in, party).reason, Reason::BlockedWaiting);
+}

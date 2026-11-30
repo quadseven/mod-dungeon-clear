@@ -291,6 +291,16 @@ namespace DcRezDecision
         return classCanRez && (knowsResurrect || holdsOffer);
     }
 
+    // Milliseconds from a getMSTime() stamp to now. getMSTime() is a 32-bit counter
+    // that wraps about every 49.7 days of uptime, and unsigned subtraction on the same
+    // monotonic clock is correct across the wrap. Guarding it with `now >= since`
+    // instead reads a stamp taken just before the wrap as "no time has passed" until
+    // the counter climbs back past it, which keeps every bounded hold below open.
+    inline std::uint32_t ElapsedMs(std::uint32_t sinceMs, std::uint32_t nowMs)
+    {
+        return nowMs - sinceMs;
+    }
+
     inline Result Decide(Inputs const& in, std::vector<Member> const& members)
     {
         Result r;
@@ -376,8 +386,8 @@ namespace DcRezDecision
             bool const blockOutlivedTheWait =
                 !LeaderCorpse(members) &&
                 (in.blockedHoldMaxMs == 0 ||
-                 (in.blockedSinceMs != 0 && in.nowMs >= in.blockedSinceMs &&
-                  (in.nowMs - in.blockedSinceMs) >= in.blockedHoldMaxMs));
+                 (in.blockedSinceMs != 0 &&
+                  ElapsedMs(in.blockedSinceMs, in.nowMs) >= in.blockedHoldMaxMs));
             r.targetIdx = PickTarget(members);
             r.outcome = blockOutlivedTheWait ? Outcome::None : Outcome::Hold;
             r.reason = blockOutlivedTheWait ? Reason::BlockedStandDown
@@ -447,12 +457,11 @@ namespace DcRezDecision
             // clears degrades to the old behaviour instead of hanging the run.
             bool const holdCapped =
                 in.noRezzerHoldMaxMs != 0 && in.noRezzerSinceMs != 0 &&
-                in.nowMs >= in.noRezzerSinceMs &&
-                (in.nowMs - in.noRezzerSinceMs) >= in.noRezzerHoldMaxMs;
+                ElapsedMs(in.noRezzerSinceMs, in.nowMs) >= in.noRezzerHoldMaxMs;
             bool const quietHeld =
                 in.noRezzerQuietGraceMs == 0 ||
-                (in.noRezzerQuietSinceMs != 0 && in.nowMs >= in.noRezzerQuietSinceMs &&
-                 (in.nowMs - in.noRezzerQuietSinceMs) >= in.noRezzerQuietGraceMs);
+                (in.noRezzerQuietSinceMs != 0 &&
+                 ElapsedMs(in.noRezzerQuietSinceMs, in.nowMs) >= in.noRezzerQuietGraceMs);
             if (!holdCapped &&
                 (in.partyEngaged || in.anySurvivorCombatFlagged || !quietHeld))
             {
@@ -512,7 +521,7 @@ namespace DcRezDecision
         // freezes it (the glue additionally clears the stamp, so a fight resets
         // the budget rather than expiring it early — the safe direction).
         if (!in.partyEngaged && in.pendingSinceMs != 0 && in.timeoutMs != 0 &&
-            in.nowMs - in.pendingSinceMs >= in.timeoutMs)
+            ElapsedMs(in.pendingSinceMs, in.nowMs) >= in.timeoutMs)
         {
             // Same rule as NoRezzer: an expired budget releases the dead to
             // corpse-run instead of ending the run. The elected rezzer stays named.
