@@ -75,14 +75,15 @@ namespace DcStrandedRecovery
     // The regroup order of the between-pulls wait (DcPartyWaitDecision::Regroup),
     // for a member that lags but can come back. No teleport and no run-state
     // change: for every bot member out of the wait gate's range and within
-    // kRegroupMaxYards of the tank, clear a held DC pin (the healer's "stay", a
-    // passive) and forget the tank it followed, so follow-tank re-issues a fresh
-    // follow on its next tick instead of no-opping on a stale one. `tank` is the
-    // bot running the wait; the other arguments are the wait gate's own, so the
-    // members ordered are the ones the gate is holding on. Returns how many were
-    // ordered (mod-dungeon-clear#107).
+    // `reachYards` of the tank (0 = any distance; the caller passes
+    // DcPartyWaitDecision::RegroupReachYards), clear a held DC pin (the healer's
+    // "stay", a passive) and forget the tank it followed, so follow-tank re-issues
+    // a fresh follow on its next tick instead of no-opping on a stale one. `tank`
+    // is the bot running the wait; the other arguments are the wait gate's own,
+    // so the members ordered are the ones the gate is holding on. Returns how many
+    // were ordered (mod-dungeon-clear#107, #173).
     std::uint32_t RegroupLaggards(Player* tank, float maxSpread, Position const* spreadAnchor,
-                                  float maxTankGap);
+                                  float maxTankGap, float reachYards);
 }
 
 #endif  // _PLAYERBOT_DCSTRANDEDRECOVERY_H

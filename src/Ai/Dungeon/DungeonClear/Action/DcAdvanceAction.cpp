@@ -1017,6 +1017,14 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
     waitIn.regroupAlreadyFired =
         DcPartyWaitDecision::RegroupFiredThisWait(memory, bossEntry, appr.partyNotReadySinceMs);
 
+    // Is the farthest stray walking in? One sample per tick of this wait, kept in
+    // the wait memory and keyed by the wait's start, so the ceiling below can
+    // tell a member coming back from far away from one standing still (#173).
+    float const farthestGap =
+        DcPartyState::FarthestStrayGap(bot, gate.maxSpread, gate.anchor, gate.maxTankGap);
+    DcPartyWaitDecision::ObserveStrayGap(memory.closing, appr.partyNotReadySinceMs, farthestGap, nowMs);
+    waitIn.straysClosing = DcPartyWaitDecision::StraysClosing(memory.closing, nowMs);
+
     // Would the party be ready with damage dealers' mana floors waived? Asked only
     // at the ceiling (the only place the kernel reads it), for the scaled gate and
     // for an operator's floors (where only members with no drink are waived), and
@@ -1057,7 +1065,30 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
             bot, waived, DcPartyWaitDecision::kRegroupMaxYards, nullptr, DcPartyWaitDecision::kRegroupMaxYards);
     }
 
+    // Would it be ready if distance did not count at all? Asked only at the
+    // ceiling and only while a stray is walking in: the walk-in extension is
+    // for a party held by nothing but a member still on its way (#173).
+    if (waitIn.timeoutMs && waitIn.waitedMs >= waitIn.timeoutMs && waitIn.straysClosing &&
+        waitIn.strandedOutOfRange > 0 && !DcRezRecovery::IsPending(bot))
+    {
+        waitIn.onlyDistanceShort = DcPartyState::IsPartyReady(bot, rest, 100000.0f, nullptr, 0.0f);
+    }
+
     DcPartyWaitDecision::Result const verdict = DcPartyWaitDecision::Decide(waitIn);
+
+    // Past the ceiling on the walk-in extension: say so once per wait, with the
+    // gap, so a later stop can be read against it.
+    if (verdict.outcome == DcPartyWaitDecision::Outcome::Wait &&
+        verdict.reason == DcPartyWaitDecision::Reason::StraysClosing &&
+        !memory.closing.extensionLogged)
+    {
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] between-pulls wait past its {}s ceiling on a member walking in ({}, "
+                 "farthest {:.0f}yd from the tank); waiting up to {}s more while the gap closes",
+                 bot->GetName(), waitIn.timeoutMs / 1000, why, farthestGap,
+                 DcPartyWaitDecision::kClosingExtensionMs / 1000);
+        memory.closing.extensionLogged = true;
+    }
 
     // REGROUP before any teleport: tell a lagging member (a healer 30yd back, live
     // mod-dungeon-clear#107) to follow the tank again. Once per wait; the wait
@@ -1067,7 +1098,8 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
     {
         DcPartyWaitDecision::RecordRegroup(memory, bossEntry, appr.partyNotReadySinceMs);
         std::uint32_t const ordered = DcStrandedRecovery::RegroupLaggards(
-            bot, gate.maxSpread, gate.anchor, gate.maxTankGap);
+            bot, gate.maxSpread, gate.anchor, gate.maxTankGap,
+            DcPartyWaitDecision::RegroupReachYards(waitIn.strandedRecoveryEnabled));
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] between-pulls wait regrouping {} lagging member(s) after {}ms "
                  "(once this wait): {}",
@@ -1163,10 +1195,11 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
         }
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] between-pulls wait gave up after {} ticks / {}ms: {} "
-                 "(present {} of {} alive, healer here={})",
+                 "(present {} of {} alive, healer here={}, farthest stray {:.0f}yd from the tank, "
+                 "closing={})",
                  bot->GetName(), appr.partyNotReadyTicks, waitIn.waitedMs, stopReason,
                  presence.presentAlive, presence.rosterAlive,
-                 presence.presentHasHealer ? 1 : 0);
+                 presence.presentHasHealer ? 1 : 0, farthestGap, waitIn.straysClosing ? 1 : 0);
         DcActionShared::DisableDungeonClear(botAI, stopReason);
         appr.partyNotReadyTicks = 0;
         appr.partyNotReadySinceMs = 0;

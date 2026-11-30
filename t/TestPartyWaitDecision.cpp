@@ -582,10 +582,12 @@ TEST(DcPartyWaitTest, RegroupIsOncePerWaitAndTheCeilingStillEndsAnUnhelpedWait)
 
 TEST(DcPartyWaitTest, AMemberFarBeyondSightIsStuckNotLaggingAndIsNotRegrouped)
 {
-    // Out of range but not within the regroup distance: that is the teleport
-    // rescue's member, and with the rescue off the ceiling ends the run as before.
+    // Out of range but not within the regroup distance, with the teleport rescue
+    // on offer: that is the rescue's member. Its clock is off here, so the
+    // ceiling ends the run as before.
     Inputs in = LaggingHealer();
     in.regroupableStrays = 0;
+    in.strandedRecoveryEnabled = true;
     in.waitedMs = 100000;
     EXPECT_EQ(Decide(in).outcome, Outcome::Wait);
     in.waitedMs = 180000;
@@ -594,9 +596,10 @@ TEST(DcPartyWaitTest, AMemberFarBeyondSightIsStuckNotLaggingAndIsNotRegrouped)
 
 TEST(DcPartyWaitTest, RegroupNeedsEveryStrayToBeLagging)
 {
-    // One near, one far: ordering the near one would not release the wait, and the
-    // far one is the rescue's. No regroup.
+    // One near, one far, with the rescue on: ordering the near one would not
+    // release the wait, and the far one is the rescue's. No regroup.
     Inputs in = LaggingHealer();
+    in.strandedRecoveryEnabled = true;
     in.strandedOutOfRange = 2;
     in.regroupableStrays = 1;
     in.waitedMs = 30000;
@@ -852,4 +855,219 @@ TEST(DcPartyWaitTest, ZeroTimeoutNeverGoesOnForAMixedHoldEither)
     in.waitedMs = 3600000;
     in.onlyMixedShort = true;
     EXPECT_EQ(Decide(in).outcome, Outcome::Wait);
+}
+
+// --- a member past the regroup distance (#173, quadseven/wow-overseer#3244) ---
+
+TEST(DcPartyWaitTest, WithNoRescueOnOfferAFarMemberIsOrderedToFollow)
+{
+    // Lower Blackrock Spire: the member named in the stop is alive, inside and
+    // past 60 yd. With the rescue off nothing ever answered it, and a member
+    // whose follow was cleared under it stands still for the whole wait. The
+    // follow order is not a teleport, so it is tried.
+    Inputs in = LaggingHealer();
+    in.regroupableStrays = 0;
+    in.waitedMs = 20000;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Regroup);
+    EXPECT_EQ(Decide(in).reason, Reason::StillWaiting);
+}
+
+TEST(DcPartyWaitTest, WithNoRescueOnOfferANearAndAFarStrayAreBothOrdered)
+{
+    Inputs in = LaggingHealer();
+    in.strandedOutOfRange = 2;
+    in.regroupableStrays = 1;
+    in.waitedMs = 30000;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Regroup);
+}
+
+TEST(DcPartyWaitTest, AFarMemberWithTheRescueOnWaitsForTheRescueNotTheOrder)
+{
+    Inputs in = LaggingHealer();
+    in.regroupableStrays = 0;
+    in.strandedRecoveryEnabled = true;
+    in.strandedTimeoutMs = 60000;
+    in.waitedMs = 30000;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Wait);
+    in.waitedMs = 60000;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Rescue);
+}
+
+TEST(DcPartyWaitTest, TheFarOrderIsStillOncePerWait)
+{
+    Inputs in = LaggingHealer();
+    in.regroupableStrays = 0;
+    in.regroupAlreadyFired = true;
+    in.waitedMs = 100000;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Wait);
+}
+
+TEST(DcPartyWaitTest, TheRegroupReachFollowsTheRescueSetting)
+{
+    // The caller hands this to RegroupLaggards, so the members ordered are the
+    // ones the verdict counted.
+    EXPECT_FLOAT_EQ(DcPartyWaitDecision::RegroupReachYards(true), DcPartyWaitDecision::kRegroupMaxYards);
+    EXPECT_FLOAT_EQ(DcPartyWaitDecision::RegroupReachYards(false), 0.0f);
+}
+
+namespace
+{
+    // At the ceiling, the regroup spent, one member past 60 yd and walking in,
+    // nothing but its distance holding the party.
+    Inputs WalkingIn()
+    {
+        Inputs in = LaggingHealer();
+        in.regroupableStrays = 0;
+        in.regroupAlreadyFired = true;
+        in.waitedMs = 180000;
+        in.onlyDistanceShort = true;
+        in.straysClosing = true;
+        return in;
+    }
+}
+
+TEST(DcPartyWaitTest, AtTheCeilingAMemberWalkingInGetsMoreTime)
+{
+    auto const r = Decide(WalkingIn());
+    EXPECT_EQ(r.outcome, Outcome::Wait);
+    EXPECT_EQ(r.reason, Reason::StraysClosing);
+}
+
+TEST(DcPartyWaitTest, TheWalkInExtensionIsBounded)
+{
+    Inputs in = WalkingIn();
+    in.waitedMs = 180000 + DcPartyWaitDecision::kClosingExtensionMs - 1;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Wait);
+    in.waitedMs = 180000 + DcPartyWaitDecision::kClosingExtensionMs;
+    auto const r = Decide(in);
+    EXPECT_EQ(r.outcome, Outcome::EndRun);
+    EXPECT_EQ(r.reason, Reason::Timeout);
+}
+
+TEST(DcPartyWaitTest, AMemberNotClosingStillEndsTheRunAtTheCeiling)
+{
+    Inputs in = WalkingIn();
+    in.straysClosing = false;
+    auto const r = Decide(in);
+    EXPECT_EQ(r.outcome, Outcome::EndRun);
+    EXPECT_EQ(r.reason, Reason::Timeout);
+}
+
+TEST(DcPartyWaitTest, AClosingMemberWithAnythingElseShortStillEndsTheRun)
+{
+    // Health, a healer's or tank's mana, or a resurrection also holding the wait.
+    Inputs in = WalkingIn();
+    in.onlyDistanceShort = false;
+    EXPECT_EQ(Decide(in).outcome, Outcome::EndRun);
+    EXPECT_EQ(Decide(in).reason, Reason::Timeout);
+}
+
+TEST(DcPartyWaitTest, BelowTheCeilingAClosingMemberIsAnOrdinaryWait)
+{
+    Inputs in = WalkingIn();
+    in.waitedMs = 179999;
+    auto const r = Decide(in);
+    EXPECT_EQ(r.outcome, Outcome::Wait);
+    EXPECT_EQ(r.reason, Reason::StillWaiting);
+}
+
+TEST(DcPartyWaitTest, ALaggardInSightStillGoesOnBeforeTheWalkInExtension)
+{
+    Inputs in = WalkingIn();
+    in.onlyStragglersShort = true;
+    EXPECT_EQ(Decide(in).outcome, Outcome::GoOn);
+    EXPECT_EQ(Decide(in).reason, Reason::LaggardOnly);
+}
+
+TEST(DcPartyWaitTest, ALostHealerOutranksTheWalkInExtension)
+{
+    Inputs in = WalkingIn();
+    in.presentAlive = 4;
+    in.presentHasHealer = false;
+    EXPECT_EQ(Decide(in).outcome, Outcome::EndRun);
+    EXPECT_EQ(Decide(in).reason, Reason::LostHealer);
+}
+
+TEST(DcPartyWaitTest, ZeroTimeoutNeverReportsTheWalkInExtension)
+{
+    Inputs in = WalkingIn();
+    in.timeoutMs = 0;
+    in.waitedMs = 900000;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Wait);
+    EXPECT_EQ(Decide(in).reason, Reason::StillWaiting);
+}
+
+// --- the closing tracker ------------------------------------------------------
+
+using DcPartyWaitDecision::ClosingTracker;
+using DcPartyWaitDecision::ObserveStrayGap;
+using DcPartyWaitDecision::StraysClosing;
+
+TEST(DcPartyWaitTest, TheFirstGapIsABaselineNotProgress)
+{
+    ClosingTracker t;
+    ObserveStrayGap(t, 1000u, 140.0f, 5000u);
+    EXPECT_FALSE(StraysClosing(t, 5000u));
+}
+
+TEST(DcPartyWaitTest, AGapAFullStepSmallerIsClosing)
+{
+    ClosingTracker t;
+    ObserveStrayGap(t, 1000u, 140.0f, 5000u);
+    ObserveStrayGap(t, 1000u, 137.0f, 5500u);
+    EXPECT_FALSE(StraysClosing(t, 5500u));   // under a step
+    ObserveStrayGap(t, 1000u, 135.0f, 6000u);
+    EXPECT_TRUE(StraysClosing(t, 6000u));
+    EXPECT_TRUE(StraysClosing(t, 6000u + DcPartyWaitDecision::kClosingWindowMs));
+    EXPECT_FALSE(StraysClosing(t, 6001u + DcPartyWaitDecision::kClosingWindowMs));
+}
+
+TEST(DcPartyWaitTest, PacingOrWalkingAwayIsNeverClosing)
+{
+    ClosingTracker t;
+    ObserveStrayGap(t, 1000u, 90.0f, 5000u);
+    ObserveStrayGap(t, 1000u, 98.0f, 6000u);
+    ObserveStrayGap(t, 1000u, 92.0f, 7000u);   // back, but not past the best gap
+    ObserveStrayGap(t, 1000u, 88.0f, 8000u);
+    EXPECT_FALSE(StraysClosing(t, 8000u));
+}
+
+TEST(DcPartyWaitTest, ANewWaitStartsTheTrackerClean)
+{
+    ClosingTracker t;
+    ObserveStrayGap(t, 1000u, 140.0f, 5000u);
+    ObserveStrayGap(t, 1000u, 120.0f, 6000u);
+    ASSERT_TRUE(StraysClosing(t, 6000u));
+    ObserveStrayGap(t, 9000u, 110.0f, 9500u);
+    EXPECT_FALSE(StraysClosing(t, 9500u));
+}
+
+TEST(DcPartyWaitTest, ATickWithNoStrayDropsTheRecord)
+{
+    ClosingTracker t;
+    ObserveStrayGap(t, 1000u, 140.0f, 5000u);
+    ObserveStrayGap(t, 1000u, 120.0f, 6000u);
+    ObserveStrayGap(t, 1000u, -1.0f, 6500u);
+    EXPECT_FALSE(StraysClosing(t, 6500u));
+    ObserveStrayGap(t, 1000u, 100.0f, 7000u);   // a fresh baseline, not progress
+    EXPECT_FALSE(StraysClosing(t, 7000u));
+}
+
+TEST(DcPartyWaitTest, TheTrackerLivesInTheTimeoutMemory)
+{
+    DcPartyWaitDecision::TimeoutMemory mem;
+    ObserveStrayGap(mem.closing, 1000u, 140.0f, 5000u);
+    ObserveStrayGap(mem.closing, 1000u, 120.0f, 6000u);
+    EXPECT_TRUE(StraysClosing(mem.closing, 6000u));
+}
+
+TEST(DcPartyWaitTest, TheExtensionLineIsSaidOncePerWait)
+{
+    ClosingTracker t;
+    ObserveStrayGap(t, 1000u, 140.0f, 5000u);
+    t.extensionLogged = true;
+    ObserveStrayGap(t, 1000u, 120.0f, 6000u);
+    EXPECT_TRUE(t.extensionLogged);
+    ObserveStrayGap(t, 9000u, 120.0f, 9500u);   // a new wait
+    EXPECT_FALSE(t.extensionLogged);
 }
