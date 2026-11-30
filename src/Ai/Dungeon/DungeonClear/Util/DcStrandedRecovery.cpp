@@ -426,7 +426,7 @@ namespace DcStrandedRecovery
     }
 
     std::uint32_t RegroupLaggards(Player* tank, float maxSpread, Position const* spreadAnchor,
-                                  float maxTankGap)
+                                  float maxTankGap, float reachYards)
     {
         if (!tank || tank->isDead())
             return 0;
@@ -451,7 +451,7 @@ namespace DcStrandedRecovery
                                               : tank->GetDistance(member);
             float const gap = tank->GetDistance(member);
             bool const stray = spread > maxSpread || (maxTankGap > 0.0f && gap > maxTankGap);
-            if (!stray || gap > DcPartyWaitDecision::kRegroupMaxYards)
+            if (!stray || (reachYards > 0.0f && gap > reachYards))
                 continue;
 
             ReissueFollow(member, memberAI);

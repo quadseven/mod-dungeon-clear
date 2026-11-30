@@ -791,6 +791,35 @@ std::uint32_t DcPartyState::OutOfRangeMemberCount(Player* bot, float maxSpread,
     return count;
 }
 
+float DcPartyState::FarthestStrayGap(Player* bot, float maxSpread, Position const* spreadAnchor,
+                                     float maxTankGap)
+{
+    if (!bot)
+        return -1.0f;
+    Group* group = bot->GetGroup();
+    if (!group)
+        return -1.0f;
+
+    float farthest = -1.0f;
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* member = ref->GetSource();
+        // The same members OutOfRangeMemberCount counts.
+        if (!member || member == bot)
+            continue;
+        if (!member->IsAlive() || !DcSameInstance(member, bot))
+            continue;
+        if (!GET_PLAYERBOT_AI(member))
+            continue;
+        float const gap = bot->GetDistance(member);
+        float const spread = spreadAnchor ? member->GetDistance(*spreadAnchor) : gap;
+        bool const stray = spread > maxSpread || (maxTankGap > 0.0f && gap > maxTankGap);
+        if (stray && gap > farthest)
+            farthest = gap;
+    }
+    return farthest;
+}
+
 bool DcPartyState::IsAnyPartyMemberLooting(Player* bot)
 {
     if (!bot)

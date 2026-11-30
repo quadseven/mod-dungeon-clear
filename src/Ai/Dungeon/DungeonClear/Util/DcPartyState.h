@@ -254,6 +254,15 @@ public:
                                                float maxTankGap = 0.0f,
                                                float withinYardsOfTank = 0.0f);
 
+    // The gap to the tank of the farthest of those same strays (living bot
+    // members on the bot's map out of the gate's range), or -1 when there are
+    // none. The between-pulls wait samples it every tick to tell a member walking
+    // in from one standing still (DcPartyWaitDecision::ClosingTracker), and names
+    // it in its give-up line.
+    static float FarthestStrayGap(Player* bot, float maxSpread,
+                                  Position const* spreadAnchor = nullptr,
+                                  float maxTankGap = 0.0f);
+
     // Returns true if any LIVING bot party member on the bot's map (excluding
     // `bot` itself) currently has a corpse it intends to loot — in any phase,
     // walking in (has available loot) or within reach (can loot). Reads each

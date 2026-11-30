@@ -68,6 +68,7 @@ namespace DcPartyWaitDecision
         DamageManaOnly,   // GoOn: the ceiling was reached on damage dealers' mana alone
         LaggardOnly,       // GoOn: the ceiling was reached on living members lagging within sight alone
         MixedHold,         // GoOn: the ceiling was reached on waivable mana plus members lagging in sight, together
+        StraysClosing,     // Wait past the ceiling: only distance holds the party and the strays are walking in
     };
 
     // The party has to keep a healer AND at least this many living members in the
@@ -161,11 +162,98 @@ namespace DcPartyWaitDecision
         // 206 s). Same hard stops as the singles: a member beyond kRegroupMaxYards,
         // a dead member, health, a healer's or tank's mana still hold the wait.
         bool onlyMixedShort = false;
+
+        // The party would be ready this tick if no member were held to the spread
+        // gate at all: every out-of-range member is alive and on this map, and
+        // nothing else (health, a healer's or tank's mana, a resurrection) holds
+        // the wait. Unlike onlyStragglersShort there is no distance limit, so a
+        // member far past kRegroupMaxYards counts.
+        bool onlyDistanceShort = false;
+        // The farthest stray's gap to the tank has shrunk by kClosingStepYards
+        // within the last kClosingWindowMs (StraysClosing on a ClosingTracker).
+        // A member walking back from far away (resurrected at its body after a
+        // corpse run, or following again after the regroup order) is still past
+        // the regroup distance at the ceiling, and ending the run under it threw
+        // away a party that was about to be whole (quadseven/wow-overseer#3244).
+        bool straysClosing = false;
     };
 
     // A lagging member farther than this from the tank is stuck rather than slow:
-    // the regroup order is not enough and is not tried. Sight range at a camp.
+    // the regroup order is not enough and is not tried while the teleport rescue
+    // is on offer for it. Sight range at a camp.
     inline constexpr float kRegroupMaxYards = 60.0f;
+
+    // How far the regroup order reaches. With the stranded rescue on, a member
+    // past kRegroupMaxYards is the rescue's, so the order stops there. With it
+    // off (the default), nothing else answers that member, and a follow order
+    // costs nothing: follow-tank refuses to re-issue a follow on a tank it
+    // already believes it follows, so a far member whose follow generator was
+    // cleared under it otherwise stands still for the whole wait. 0 = no limit.
+    // The caller passes this to RegroupLaggards so the order and the verdict
+    // agree about who is ordered.
+    inline float RegroupReachYards(bool strandedRecoveryEnabled)
+    {
+        return strandedRecoveryEnabled ? kRegroupMaxYards : 0.0f;
+    }
+
+    // The walk-in extension at the ceiling. A stray counts as closing when the
+    // farthest stray's gap to the tank has shrunk by at least kClosingStepYards
+    // since the best gap seen this wait, within the last kClosingWindowMs. Run
+    // speed covers the step in about a second, so a member that is walking in
+    // passes it every window and a member standing still or pacing never does.
+    // The extension is bounded: kClosingExtensionMs past the ceiling, the wait
+    // ends with Timeout exactly as it did before, closing or not.
+    inline constexpr float kClosingStepYards = 5.0f;
+    inline constexpr std::uint32_t kClosingWindowMs = 15000;
+    inline constexpr std::uint32_t kClosingExtensionMs = 120000;
+
+    // Whether the strays are walking in, from one sample per tick of the
+    // farthest stray's gap to the tank. Keyed by the wait's start
+    // (DcApproachState::partyNotReadySinceMs), so a new wait starts clean.
+    struct ClosingTracker
+    {
+        std::uint32_t waitStartMs = 0;  // the wait these samples belong to
+        float bestGap = -1.0f;          // smallest farthest-stray gap this wait; < 0 = none yet
+        std::uint32_t closedMs = 0;     // when bestGap last shrank by a step; 0 = never this wait
+        bool extensionLogged = false;   // the caller said once that this wait went past its ceiling
+    };
+
+    // Feed it the farthest stray's gap to the tank this tick, or a negative gap
+    // when no member is out of range. The first sample is a baseline, never
+    // progress; only a gap a full step below the best one seen counts, so a
+    // member pacing on the spot or walking away is never "closing". A tick with
+    // no stray drops the record, so a stray that appears later starts clean.
+    inline void ObserveStrayGap(ClosingTracker& t, std::uint32_t waitStartMs, float farthestGap,
+                                std::uint32_t nowMs)
+    {
+        if (t.waitStartMs != waitStartMs)
+        {
+            t = ClosingTracker{};
+            t.waitStartMs = waitStartMs;
+        }
+        if (farthestGap < 0.0f)
+        {
+            t.bestGap = -1.0f;
+            t.closedMs = 0;
+            return;
+        }
+        if (t.bestGap < 0.0f)
+        {
+            t.bestGap = farthestGap;
+            return;
+        }
+        if (farthestGap <= t.bestGap - kClosingStepYards)
+        {
+            t.bestGap = farthestGap;
+            t.closedMs = nowMs ? nowMs : 1u;
+        }
+    }
+
+    // True when the strays shrank their gap by a step within the last window.
+    inline bool StraysClosing(ClosingTracker const& t, std::uint32_t nowMs)
+    {
+        return t.closedMs != 0 && nowMs - t.closedMs <= kClosingWindowMs;
+    }
 
     struct Result
     {
@@ -320,6 +408,9 @@ namespace DcPartyWaitDecision
 
         // When the current viability loss began and what caused it (issue #162).
         AbsenceTracker absence;
+
+        // Whether the out-of-range members are walking in this wait (#173).
+        ClosingTracker closing;
     };
 
     // True when the wait that started at waitStartMs, at this boss, has already
@@ -413,9 +504,14 @@ namespace DcPartyWaitDecision
         // 2a. Regroup first: the cheap, human-like answer (tell the laggard to
         //     follow again) before any teleport. Once per wait, clock untouched,
         //     so a regroup that does not help still reaches the rescue and the
-        //     ceiling below.
+        //     ceiling below. With the rescue on, only when every stray is within
+        //     kRegroupMaxYards (the rest are the rescue's); with it off, every
+        //     stray, however far, since nothing else will answer it
+        //     (RegroupReachYards).
+        bool const regroupReachesAll =
+            in.regroupableStrays == in.strandedOutOfRange || !in.strandedRecoveryEnabled;
         if (!in.regroupAlreadyFired && in.regroupAfterMs > 0 && in.waitedMs >= in.regroupAfterMs &&
-            in.regroupableStrays > 0 && in.regroupableStrays == in.strandedOutOfRange)
+            in.strandedOutOfRange > 0 && regroupReachesAll)
             return verdict(Outcome::Regroup, Reason::StillWaiting);
 
         // 2b. Rescue once the stranded clock has elapsed. Do this before the
@@ -444,6 +540,12 @@ namespace DcPartyWaitDecision
             // Both at once: the caller applies both waivers and the wait starts over.
             if (in.onlyMixedShort)
                 return verdict(Outcome::GoOn, Reason::MixedHold);
+            // Only distance holds the party and the strays are walking in: wait
+            // on for them, bounded by kClosingExtensionMs past the ceiling. A
+            // stray that stops closing, or the bound, ends the run as before.
+            if (in.onlyDistanceShort && in.straysClosing &&
+                in.waitedMs - in.timeoutMs < kClosingExtensionMs)
+                return verdict(Outcome::Wait, Reason::StraysClosing);
             return verdict(Outcome::EndRun, Reason::Timeout);
         }
 
