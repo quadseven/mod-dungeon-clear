@@ -86,7 +86,7 @@ checkout and touches no playerbots file. Details:
 
 ## Run and test locally
 
-The pull request checks in `.github/workflows/tests.yml` run three build-free
+The pull request checks in `.github/workflows/tests.yml` run four build-free
 lints, then build and run the gtest suite. The lints run from this module's
 root:
 
@@ -94,6 +94,7 @@ root:
 bash tools/check_determinism.sh
 python3 tools/check_config_reads.py
 python3 tools/check_msvc_portability.py
+python3 -B tools/replay_completion_key_loot.py
 ```
 
 The suite links the full core `game` library, so it builds inside a complete
