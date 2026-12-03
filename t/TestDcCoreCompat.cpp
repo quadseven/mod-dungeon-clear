@@ -52,6 +52,23 @@ namespace
             xy = speedXY;
         }
     };
+
+    struct FakeCooldownHistory
+    {
+        uint32 readySpell = 0;
+        bool HasCooldown(uint32 spellId) const { return spellId == readySpell; }
+    };
+
+    struct FakePlayerWithSpellHistory
+    {
+        FakeCooldownHistory const* GetSpellHistory() const { return &history; }
+        FakeCooldownHistory history{42};
+    };
+
+    struct FakePlayerWithLegacyCooldowns
+    {
+        bool HasSpellCooldown(uint32 spellId) const { return spellId == 42; }
+    };
 }
 
 TEST(DcCoreCompatKnockback, NewCorePassesAllowClientControlled)
@@ -93,4 +110,18 @@ TEST(DcCoreCompatKnockback, NullUnitIsANoOp)
 {
     DcCoreCompat::MoveKnockbackFrom(nullptr, 1.0f, 2.0f, 10.0f, 5.0f);
     SUCCEED();
+}
+
+TEST(DcCoreCompatCooldown, UsesSpellHistoryWhenAvailable)
+{
+    FakePlayerWithSpellHistory player;
+    EXPECT_TRUE(DcCoreCompat::HasSpellCooldown(&player, 42));
+    EXPECT_FALSE(DcCoreCompat::HasSpellCooldown(&player, 7));
+}
+
+TEST(DcCoreCompatCooldown, FallsBackToLegacyPlayerMethod)
+{
+    FakePlayerWithLegacyCooldowns player;
+    EXPECT_TRUE(DcCoreCompat::HasSpellCooldown(&player, 42));
+    EXPECT_FALSE(DcCoreCompat::HasSpellCooldown(&player, 7));
 }
