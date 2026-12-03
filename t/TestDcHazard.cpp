@@ -13,6 +13,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DcNavPenaltyRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcIronHallDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
+#include "DcSourceScan.h"
 
 // Pure tests for the hazard-emitter table and its geometry predicates. No map
 // data or live game state required, so these run in every build.
@@ -1050,4 +1051,18 @@ TEST(DcHazardBlackrockDepthsTest, IronHallFollowerHoldsTheStopItsTankHolds)
     EXPECT_FALSE(DcIronHall::HoldFollow(g1.x, g1.y, g2b.x, g2b.y)) << "the tank moved on a stop";
     EXPECT_FALSE(DcIronHall::HoldFollow(g2a.x, g2a.y, 1380.5f, -677.5f)) << "the tank is crossing";
     EXPECT_FALSE(DcIronHall::HoldFollow(1380.5f, -632.6f, g2b.x, g2b.y)) << "a follower in the fire follows";
+}
+
+// #114: the hop's decision line is the only trace of whether the hop fired while a
+// party held in the fire. wow-dev runs playerbots.dungeonclear at level 4, so at
+// DEBUG it never reached the log. It is logged at INFO, once per hop.
+TEST(DcHazardBlackrockDepthsTest, IronHallHopLineIsLoggedAtInfo)
+{
+    std::string const code = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Action/DcIronHallSafeSpotAction.cpp"));
+    std::size_t const line = code.find("Iron Hall \xe2\x80\x94 {} the fire");
+    ASSERT_NE(line, std::string::npos) << "the hop's decision line moved or was reworded";
+    std::size_t const call = code.rfind("LOG_", line);
+    ASSERT_NE(call, std::string::npos);
+    EXPECT_EQ(code.substr(call, 9), "LOG_INFO(") << "the Iron Hall hop must log at INFO (#114)";
 }
