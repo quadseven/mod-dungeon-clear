@@ -69,6 +69,24 @@ namespace
     {
         bool HasSpellCooldown(uint32 spellId) const { return spellId == 42; }
     };
+
+    struct FakeResettableHistory
+    {
+        int resets = 0;
+        void ResetAllCooldowns() { ++resets; }
+    };
+
+    struct FakePlayerWithResettableHistory
+    {
+        FakeResettableHistory* GetSpellHistory() { return &history; }
+        FakeResettableHistory history;
+    };
+
+    struct FakePlayerWithLegacyReset
+    {
+        int removed = 0;
+        void RemoveAllSpellCooldown() { ++removed; }
+    };
 }
 
 TEST(DcCoreCompatKnockback, NewCorePassesAllowClientControlled)
@@ -124,4 +142,20 @@ TEST(DcCoreCompatCooldown, FallsBackToLegacyPlayerMethod)
     FakePlayerWithLegacyCooldowns player;
     EXPECT_TRUE(DcCoreCompat::HasSpellCooldown(&player, 42));
     EXPECT_FALSE(DcCoreCompat::HasSpellCooldown(&player, 7));
+}
+
+TEST(DcCoreCompatCooldown, ResetsEveryCooldownThroughSpellHistory)
+{
+    FakePlayerWithResettableHistory player;
+    DcCoreCompat::RemoveAllSpellCooldowns(&player);
+    EXPECT_EQ(player.history.resets, 1);
+}
+
+TEST(DcCoreCompatCooldown, ResetFallsBackToLegacyPlayerMethod)
+{
+    FakePlayerWithLegacyReset player;
+    DcCoreCompat::RemoveAllSpellCooldowns(&player);
+    EXPECT_EQ(player.removed, 1);
+    DcCoreCompat::RemoveAllSpellCooldowns(static_cast<FakePlayerWithLegacyReset*>(nullptr));
+    EXPECT_EQ(player.removed, 1);
 }
