@@ -6,7 +6,9 @@
 #ifndef _PLAYERBOT_DCFINALSWEEP_H
 #define _PLAYERBOT_DCFINALSWEEP_H
 
+#include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
@@ -128,6 +130,28 @@ namespace DcFinalSweep
             st.startedMs = nowMs ? nowMs : 1u;
         d.attempt = ++st.attempts[best->entry];
         return d;
+    }
+
+    // Past a wing's terminal boss (DcRunWing::TerminalDone) the run is over except
+    // for what this sweep reopened: keep in `cands` only a boss the sweep has
+    // re-targeted this run, plus the gate objectives that share its kill bit.
+    // Every other live candidate stays behind, as the terminal rule has always
+    // meant; the sweep's own bounds still end the revisit (wow-overseer#3639).
+    inline void KeepSweptOnly(std::vector<DungeonBossInfo>& cands,
+                              std::vector<DungeonBossInfo> const& bosses, State const& st)
+    {
+        std::unordered_set<uint32> sweptBits;
+        for (DungeonBossInfo const& b : bosses)
+            if (b.kind == DungeonAnchorKind::Boss && st.attempts.count(b.entry))
+                sweptBits.insert(b.encounterIndex);
+        cands.erase(std::remove_if(cands.begin(), cands.end(),
+                                   [&](DungeonBossInfo const& b) {
+                                       if (b.kind == DungeonAnchorKind::Boss)
+                                           return st.attempts.count(b.entry) == 0;
+                                       return !(b.doneWithBossBit &&
+                                                sweptBits.count(b.encounterIndex));
+                                   }),
+                    cands.end());
     }
 }
 

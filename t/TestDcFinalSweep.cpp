@@ -11,6 +11,7 @@
 
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcFinalSweep.h"
+#include "DcSourceScan.h"
 
 // The final sweep is pure: boss list + completed mask + budget state in, the
 // boss to re-target (and the gate objectives to reopen) out. The fixture is the
@@ -212,4 +213,96 @@ TEST(DcFinalSweepTest, ObjectivesAloneAreNeverTheMissingThing)
     DcFinalSweep::State st;
     std::vector<DungeonBossInfo> roster{Boss(HURLEY, 11), Gate(ALE_RUN, 12, 12)};
     EXPECT_EQ(RunSweep(roster, Mask({11}), st).outcome, DcFinalSweep::Outcome::NothingMissing);
+}
+
+// --- Lower Blackrock Spire: the terminal boss ends the wing (wow-overseer#3639) ---
+// Runs 1985877 and 2064265 ended at mask 491: the stall watchdog's `dc skip` took
+// War Master Voone (bit 2) after Vosh'gajin, the run went on to Overlord
+// Wyrmthalak (bit 8, the wing's terminal boss), and the terminal rule reported
+// "All bosses cleared!" without ever running the sweep. Urok (bit 4) and Gizrul
+// (bit 6) have no static spawn, so the wing's boss list never holds them.
+namespace
+{
+    constexpr uint32 OMOKK = 9196, VOSH = 9236, VOONE = 9237, SMOLDERWEB = 10596;
+    constexpr uint32 ZIGRIS = 9736, HALYCON = 10220, WYRMTHALAK = 9568;
+
+    std::vector<DungeonBossInfo> LowerSpire()
+    {
+        return {Boss(OMOKK, 0),  Boss(VOSH, 1),    Boss(VOONE, 2),     Boss(SMOLDERWEB, 3),
+                Boss(ZIGRIS, 5), Boss(HALYCON, 7), Boss(WYRMTHALAK, 8)};
+    }
+
+    std::vector<uint32> Entries(std::vector<DungeonBossInfo> const& v)
+    {
+        std::vector<uint32> out;
+        for (auto const& b : v)
+            out.push_back(b.entry);
+        return out;
+    }
+}
+
+TEST(DcFinalSweepTest, LowerSpireMask491SweepsTheSkippedVoone)
+{
+    DcFinalSweep::State st;
+    auto d = RunSweep(LowerSpire(), 491u, st);
+    ASSERT_EQ(d.outcome, DcFinalSweep::Outcome::Sweep);
+    EXPECT_EQ(d.target, VOONE);
+    EXPECT_EQ(d.missingMask, 1u << 2);
+    EXPECT_EQ(d.attempt, 1u);
+}
+
+TEST(DcFinalSweepTest, PastTheTerminalBossOnlyASweptBossStaysATarget)
+{
+    // Voone skipped and Zigris (say) never reached: before any sweep nothing is
+    // owed past the terminal boss, so the list empties and the sweep is asked.
+    DcFinalSweep::State st;
+    std::vector<DungeonBossInfo> cands{Boss(ZIGRIS, 5)};
+    DcFinalSweep::KeepSweptOnly(cands, LowerSpire(), st);
+    EXPECT_TRUE(cands.empty());
+
+    // The sweep reopens Voone (lowest order missing); the rebuilt list holds Voone
+    // and Zigris, and only Voone survives.
+    auto d = RunSweep(LowerSpire(), 491u & ~(1u << 5), st);
+    ASSERT_EQ(d.outcome, DcFinalSweep::Outcome::Sweep);
+    ASSERT_EQ(d.target, VOONE);
+    cands = {Boss(VOONE, 2), Boss(ZIGRIS, 5)};
+    DcFinalSweep::KeepSweptOnly(cands, LowerSpire(), st);
+    EXPECT_EQ(Entries(cands), std::vector<uint32>{VOONE});
+}
+
+TEST(DcFinalSweepTest, KeepSweptOnlyKeepsTheGateThatOpensASweptBoss)
+{
+    DcFinalSweep::State st;
+    ASSERT_EQ(RunSweep(Roster(), Mask({11, 13, 14, 18}), st).target, PHALANX);
+    std::vector<DungeonBossInfo> cands{Gate(ALE_RUN, 12, 12), Boss(PHALANX, 12, 13),
+                                       Boss(PLUGGER, 14)};
+    DcFinalSweep::KeepSweptOnly(cands, Roster(), st);
+    EXPECT_EQ(Entries(cands), (std::vector<uint32>{ALE_RUN, PHALANX}));
+}
+
+TEST(DcFinalSweepTest, VooneSkippedAgainAfterBothSweepsEndsTheRun)
+{
+    DcFinalSweep::State st;
+    ASSERT_EQ(RunSweep(LowerSpire(), 491u, st).outcome, DcFinalSweep::Outcome::Sweep);
+    ASSERT_EQ(RunSweep(LowerSpire(), 491u, st).outcome, DcFinalSweep::Outcome::Sweep);
+    EXPECT_EQ(RunSweep(LowerSpire(), 491u, st).outcome, DcFinalSweep::Outcome::BudgetSpent);
+}
+
+TEST(DcFinalSweepTest, TheTerminalPathRunsTheSweepBeforeItEndsTheRun)
+{
+    // NextDungeonBossValue used to return std::nullopt as soon as TerminalDone
+    // read true, before the sweep. Pin the order: the terminal check, then the
+    // sweep and KeepSweptOnly, and only then the terminal path's empty return.
+    std::string const code = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Value/NextDungeonBossValue.cpp"));
+    std::size_t const terminal = code.find("DcRunWing::TerminalDone(");
+    ASSERT_NE(terminal, std::string::npos);
+    std::size_t const decide = code.find("DcFinalSweep::Decide(", terminal);
+    std::size_t const keep = code.find("DcFinalSweep::KeepSweptOnly(", terminal);
+    std::size_t const firstEmpty = code.find("return std::nullopt;", terminal);
+    ASSERT_NE(decide, std::string::npos);
+    ASSERT_NE(keep, std::string::npos);
+    ASSERT_NE(firstEmpty, std::string::npos);
+    EXPECT_LT(decide, firstEmpty);
+    EXPECT_LT(keep, firstEmpty);
 }
