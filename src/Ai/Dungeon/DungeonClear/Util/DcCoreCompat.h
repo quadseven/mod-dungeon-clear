@@ -41,8 +41,27 @@
 #include "Unit.h"
 #include "WorldSession.h"
 
+#if __has_include("SpellHistory.h")
+#include "SpellHistory.h"
+#define DC_CORE_COMPAT_HAS_SPELL_HISTORY 1
+#endif
+
 namespace DcCoreCompat
 {
+    // The upstream-shaped core exposes spell cooldowns through SpellHistory;
+    // the deployed playerbots fork still keeps this query on Player.
+    template <typename PlayerType>
+    bool HasSpellCooldown(PlayerType const* player, uint32 spellId)
+    {
+        if (!player)
+            return false;
+#if defined(DC_CORE_COMPAT_HAS_SPELL_HISTORY)
+        return player->GetSpellHistory()->HasCooldown(spellId);
+#else
+        return player->HasSpellCooldown(spellId);
+#endif
+    }
+
     namespace Detail
     {
         template <typename S>

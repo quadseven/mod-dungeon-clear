@@ -37,6 +37,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "Player.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcCoreCompat.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "SpellInfo.h"
@@ -618,7 +619,7 @@ namespace DcRezRecovery
             -> SpellInfo const*
         {
             for (uint32 spellId : spellIds)
-                if (!p->HasSpellCooldown(spellId))
+                if (!DcCoreCompat::HasSpellCooldown(p, spellId))
                     return sSpellMgr->GetSpellInfo(spellId);
             return nullptr;
         };

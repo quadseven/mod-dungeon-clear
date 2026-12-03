@@ -15,6 +15,7 @@
 #include "Log.h"
 #include "MotionMaster.h"
 #include "Player.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcCoreCompat.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "Spell.h"
@@ -86,7 +87,7 @@ namespace
         // elixir it already carries and otherwise goes without.
         if (!elixir)
             return false;
-        if (p->HasSpellCooldown(DcBreathSource::SPELL_ELIXIR_OF_WATER_BREATHING))
+        if (DcCoreCompat::HasSpellCooldown(p, DcBreathSource::SPELL_ELIXIR_OF_WATER_BREATHING))
             return false;
         DcFormGate::DropBlockingForm(p, elixir);
         SpellCastTargets targets;
