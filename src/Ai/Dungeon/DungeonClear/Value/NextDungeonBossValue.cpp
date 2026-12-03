@@ -133,14 +133,20 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
     // whatever else in the wing was skipped or never reachable — it must not go
     // on looking for more. An empty result is the all-cleared contract, so the run
     // disables with kReasonAllCleared exactly as a fully-cleared list would.
+    //
+    // Except for the final sweep (below, after the candidate list): a boss the
+    // stall watchdog skipped mid-wing (War Master Voone, LBRS runs 1985877 and
+    // 2064265, wow-overseer#3639) is still owed, so the terminal path runs the
+    // sweep too and keeps only the bosses it reopened. It used to return here,
+    // before the sweep, so an LBRS run never went back for a skipped boss.
+    bool terminalDone = false;
     if (DungeonWing const* wing = DcRunWing::Resolve(bot); wing && wing->terminalBossEntry)
     {
         BossLiveState const terminal = LookupLive(liveness, wing->terminalBossEntry);
         if (DcRunWing::TerminalDone(*wing, bosses, completedMask, terminal.present && !terminal.alive))
         {
+            terminalDone = true;
             DcRun::Of(context).selectedBossEntry = 0u;
-            context->GetValue<uint32>(DcKey::StickyBoss)->Set(0u);
-            return std::nullopt;
         }
     }
 
@@ -262,8 +268,10 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
     // and the gate objectives that open it, bounded by the sweep's per-boss
     // attempts and time cap. Leader-owned: only an enabled run owns the sets it
     // reopens, so a follower's read-only recompute never mutates anything.
-    if (cands.empty() && DcRun::Of(context).enabled)
-    {
+    // Returns true when it reopened a boss (the caller rebuilds the list).
+    auto finalSweep = [&]() -> bool {
+        if (!DcRun::Of(context).enabled)
+            return false;
         DcFinalSweep::Decision const sweep = DcFinalSweep::Decide(
             bosses, completedMask, DcRun::Of(context).finalSweep, getMSTime(),
             [&](DungeonBossInfo const& b) { return DcAnchorDoneByInstanceScript(b, inst); },
@@ -287,9 +295,9 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
                      bot->GetName(), sweep.missingMask, completedMask, sweep.target,
                      sweep.attempt, DcFinalSweep::kMaxAttemptsPerBoss,
                      static_cast<uint32>(sweep.reopen.size()));
-            cands = buildCands();
+            return true;
         }
-        else if (sweep.outcome != DcFinalSweep::Outcome::NothingMissing)
+        if (sweep.outcome != DcFinalSweep::Outcome::NothingMissing)
         {
             LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] final sweep: mask lacks bits {:#x} (mask={:#x}) but the sweep is "
@@ -298,7 +306,27 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
                      sweep.outcome == DcFinalSweep::Outcome::TimeCapped ? "time cap"
                                                                         : "attempts used");
         }
+        return false;
+    };
+
+    if (terminalDone)
+    {
+        // Past the terminal boss only a swept boss (and its gates) is still a
+        // target; anything else left alive in the wing stays behind, as before.
+        DcFinalSweep::KeepSweptOnly(cands, bosses, DcRun::Of(context).finalSweep);
+        if (cands.empty() && finalSweep())
+        {
+            cands = buildCands();
+            DcFinalSweep::KeepSweptOnly(cands, bosses, DcRun::Of(context).finalSweep);
+        }
+        if (cands.empty())
+        {
+            context->GetValue<uint32>(DcKey::StickyBoss)->Set(0u);
+            return std::nullopt;
+        }
     }
+    else if (cands.empty() && finalSweep())
+        cands = buildCands();
 
     uint32 const stickyEntry = AI_VALUE(uint32, DcKey::StickyBoss);
 
