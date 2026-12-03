@@ -226,8 +226,10 @@ bool DungeonClearIronHallSafeSpotAction::Execute(Event /*event*/)
         return false;
     }
 
+    // INFO, once per hop (v.fresh): wow-dev runs this logger at level 4, so at DEBUG
+    // a hold in the fire left no trace of whether the hop fired (#114).
     if (v.fresh)
-        LOG_DEBUG("playerbots.dungeonclear",
+        LOG_INFO("playerbots.dungeonclear",
                   "[DC:{}] Iron Hall — {} the fire ({:.1f}yd from the nearest statue), hopping to "
                   "stop {} at ({:.1f}, {:.1f}){}",
                   bot->GetName(), v.verdict.redirect ? "heading to a stop in" : "standing in",
