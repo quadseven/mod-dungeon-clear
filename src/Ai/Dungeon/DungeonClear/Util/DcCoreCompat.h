@@ -43,7 +43,6 @@
 
 #if __has_include("SpellHistory.h")
 #include "SpellHistory.h"
-#define DC_CORE_COMPAT_HAS_SPELL_HISTORY 1
 #endif
 
 namespace DcCoreCompat
@@ -55,11 +54,10 @@ namespace DcCoreCompat
     {
         if (!player)
             return false;
-#if defined(DC_CORE_COMPAT_HAS_SPELL_HISTORY)
-        return player->GetSpellHistory()->HasCooldown(spellId);
-#else
-        return player->HasSpellCooldown(spellId);
-#endif
+        if constexpr (requires { player->GetSpellHistory()->HasCooldown(spellId); })
+            return player->GetSpellHistory()->HasCooldown(spellId);
+        else
+            return player->HasSpellCooldown(spellId);
     }
 
     namespace Detail
