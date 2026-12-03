@@ -44,7 +44,7 @@ Required by ruleset on `quadseven/prod`: `Grug - Chief` and `Grug - Elder`. Noth
 - `msvc compile (windows-latest)`: only when `src/`, `t/` or CMake files change.
 - `testdeck` jobs: only when `testdeck/` changes.
 
-`upstream-smoke.yml` runs nightly on a self-hosted runner and is not a PR check.
+`upstream-smoke.yml` runs nightly on a GitHub-hosted runner and is not a PR check.
 
 ## Traps
 
