@@ -645,9 +645,12 @@ TEST(DcPolylineAvoidTest, StockadeSweepReachStopsAtTheDeepCellBank)
 
 #include "Ai/Dungeon/DungeonClear/Data/RouteSweepRegistry.h"
 
-TEST(DcRouteSweepRegistryTest, OnlyTheStockadeSweepsForNow)
+TEST(DcRouteSweepRegistryTest, OnlyEvidencedMapsSweep)
 {
     EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(34));    // The Stockade
+    // Scholomance (issue #170): hall trash chains into 10+ mob fights before
+    // Kirtonos, so a face-pull in a neighbor's aggro wipes the party.
+    EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(289));   // Scholomance
 
     // Every other dungeon keeps the historical corridor-band pick AND the
     // untouched Dynamic verdict. Forcing Advanced reshapes how every fight in a
