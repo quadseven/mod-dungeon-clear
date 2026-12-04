@@ -60,6 +60,20 @@ namespace DcCoreCompat
             return player->HasSpellCooldown(spellId);
     }
 
+    // The same split for clearing every cooldown: upstream test-staging removed
+    // Player::RemoveAllSpellCooldown in favour of SpellHistory::ResetAllCooldowns
+    // (#177, #181); the deployed fork keeps the Player method.
+    template <typename PlayerType>
+    void RemoveAllSpellCooldowns(PlayerType* player)
+    {
+        if (!player)
+            return;
+        if constexpr (requires { player->GetSpellHistory()->ResetAllCooldowns(); })
+            player->GetSpellHistory()->ResetAllCooldowns();
+        else
+            player->RemoveAllSpellCooldown();
+    }
+
     namespace Detail
     {
         template <typename S>
