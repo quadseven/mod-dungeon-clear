@@ -645,9 +645,26 @@ TEST(DcPolylineAvoidTest, StockadeSweepReachStopsAtTheDeepCellBank)
 
 #include "Ai/Dungeon/DungeonClear/Data/RouteSweepRegistry.h"
 
-TEST(DcRouteSweepRegistryTest, OnlyTheStockadeAndKarazhanSweep)
+// Scholomance (issue #170). The fixture is synthetic, shaped by the death rows
+// (10+ enemies engaged at death on hall trash): a walk down the hall passes a
+// pack standing 14yd off the line inside a 29yd aggro reach. The sphere scan
+// must report that pack on leg 0 and the map must sweep.
+TEST(DcRouteSweepRegistryTest, ScholomanceHallPackBesideTheWalkIsSwept)
+{
+    std::vector<G3D::Vector3> const window{
+        G3D::Vector3(0.0f, 0.0f, 0.0f), G3D::Vector3(35.0f, 0.0f, 0.0f)};
+    std::vector<AvoidSphere> const spheres{Sphere(20.0f, 14.0f, 29.0f)};
+
+    size_t leg = 999;
+    EXPECT_EQ(DcEngageGeometry::FirstViolatedSphereOnPolyline(window, spheres, leg), 0);
+    EXPECT_EQ(leg, 0u);
+    EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(289));
+}
+
+TEST(DcRouteSweepRegistryTest, OnlyEvidencedMapsSweep)
 {
     EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(34));    // The Stockade
+    EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(289));   // Scholomance (hall trash)
     EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(532));   // Karazhan (ballroom / banquet hall)
 
     // Every other dungeon keeps the historical corridor-band pick AND the

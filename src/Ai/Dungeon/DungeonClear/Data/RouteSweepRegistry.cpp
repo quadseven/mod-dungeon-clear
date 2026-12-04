@@ -21,6 +21,14 @@ namespace
     //   classified 35 LEEROY to 4 ADVANCED, and its one sized pull predicted 3 mobs
     //   and fought 7.
     //
+    //   289 — Scholomance (issue #170). Deaths on the map from 2026-11-20 to
+    //   11-28 were entry and hall trash (Diseased Ghoul 44, Risen Aberration 36,
+    //   Neophyte 25, Adept 20), with 10-15 enemies engaged at death on average
+    //   (Aberration 10.6, Necrofiend 12.6, Risen Guard 15.4): packs standing
+    //   inside a neighbour's aggro chain into one fight when face-pulled. The
+    //   sweep targets the pack the route enters first and drags a pack in a
+    //   neighbour's aggro back to a camp instead of fighting it in place.
+    //
     //   532 — Karazhan (tr-20260927-003140-1 and both siblings of its plan). The
     //   Grand Ballroom is a field of Phantom Guest formations 30-40yd apart, each
     //   member with ~22yd of aggro reach and a 10yd assistance chain, and the
@@ -35,6 +43,7 @@ namespace
     uint32 const kSweepMaps[] =
     {
         34,     // The Stockade
+        289,    // Scholomance
         532,    // Karazhan
     };
 }
