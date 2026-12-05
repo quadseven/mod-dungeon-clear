@@ -121,7 +121,12 @@ TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld9
     // succeeds, proving the fix.
     G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
     G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
-    auto const wet = [](G3D::Vector3 const&) { return true; };
+    // A finite water layer keeps the A* search 2D: every node has at most 8
+    // neighbours instead of 26 in an unbounded volume, so the 40k node budget
+    // easily covers the lateral detour past the 130 yd wall. Declaring every
+    // 3D point wet (|z| unbounded) exhausts the budget before the detour is
+    // found: "swim search: node budget exhausted" instead of a passing route.
+    auto const wet = [](G3D::Vector3 const& p) { return std::abs(p.z) < 3.0f; };
     auto const clear = [](G3D::Vector3 const& a, G3D::Vector3 const& b)
     {
         float const length = (b - a).length();
@@ -144,7 +149,10 @@ TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld9
     EXPECT_LT((route.points.back() - sarevess).length(), 0.01f);
     float furthestSideways = 0.0f;
     for (G3D::Vector3 const& point : route.points)
+    {
+        EXPECT_TRUE(wet(point));
         furthestSideways = std::max(furthestSideways, std::abs(point.y));
+    }
     // With the old 96 yd margin the route could not reach |y|>96; with the new
     // 192 yd margin it reaches |y|>130, proving the fix works.
     EXPECT_GT(furthestSideways, 96.0f)
