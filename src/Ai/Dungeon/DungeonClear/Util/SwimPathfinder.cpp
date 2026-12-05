@@ -225,7 +225,7 @@ namespace SwimPathfinder
 
     Result BuildCore(G3D::Vector3 const& start, G3D::Vector3 const& goal,
                      LineProbe const& lineClear, WaterProbe const& inWater,
-                     float margin = 192.0f)
+                     float margin)
     {
         Result r;
         G3D::Vector3 cur = start;
