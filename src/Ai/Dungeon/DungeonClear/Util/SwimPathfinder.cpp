@@ -106,7 +106,7 @@ namespace
             // BFD's flooded halls can force a long sideways swim around a wall
             // before the route can turn back toward the boss. Keep enough
             // lateral room beyond the direct start/goal box for that bypass.
-            constexpr float margin = 96.0f;
+            constexpr float margin = 192.0f;
             return point.x >= std::min(start.x, goal.x) - margin &&
                    point.x <= std::max(start.x, goal.x) + margin &&
                    point.y >= std::min(start.y, goal.y) - margin &&
@@ -167,7 +167,7 @@ namespace
     {
         SwimSearch search{start, goal, lineClear, inWater};
         search.open.emplace(Dist3D(start, goal), 0);
-        constexpr int MAX_EXPANDED = 12000;
+        constexpr int MAX_EXPANDED = 40000;
         int expanded = 0;
         while (!search.open.empty() && expanded < MAX_EXPANDED)
         {
