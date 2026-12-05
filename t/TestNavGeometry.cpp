@@ -645,9 +645,30 @@ TEST(DcPolylineAvoidTest, StockadeSweepReachStopsAtTheDeepCellBank)
 
 #include "Ai/Dungeon/DungeonClear/Data/RouteSweepRegistry.h"
 
-TEST(DcRouteSweepRegistryTest, OnlyTheStockadeSweepsForNow)
+// Scholomance (issue #170): the observed wipe. The fixture is synthetic, shaped
+// by the ticket's death rows (10+ enemies engaged at death on hall trash): a
+// walk down the hall passes a pack standing 14yd off the line inside a 29yd
+// aggro reach. The sphere scan must report that pack (leg 0) so it is swept
+// pack by pack; with the map absent from the registry the run keeps the
+// corridor-band pick that face-pulls it, which is the wipe.
+TEST(DcRouteSweepRegistryTest, ScholomanceHallPackBesideTheWalkIsSweptNotFacePulled)
+{
+    std::vector<G3D::Vector3> const window{
+        G3D::Vector3(0.0f, 0.0f, 0.0f), G3D::Vector3(35.0f, 0.0f, 0.0f)};
+    std::vector<AvoidSphere> const spheres{Sphere(20.0f, 14.0f, 29.0f)};
+
+    size_t leg = 999;
+    EXPECT_EQ(DcEngageGeometry::FirstViolatedSphereOnPolyline(window, spheres, leg), 0);
+    EXPECT_EQ(leg, 0u);
+    EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(289));
+}
+
+TEST(DcRouteSweepRegistryTest, OnlyEvidencedMapsSweep)
 {
     EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(34));    // The Stockade
+    // Scholomance (issue #170): hall trash chains into 10+ mob fights before
+    // Kirtonos, so a face-pull in a neighbor's aggro wipes the party.
+    EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(289));   // Scholomance
 
     // Every other dungeon keeps the historical corridor-band pick AND the
     // untouched Dynamic verdict. Forcing Advanced reshapes how every fight in a
