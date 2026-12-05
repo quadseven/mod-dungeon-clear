@@ -108,6 +108,48 @@ TEST(DungeonEventBlackfathomDeeps, SwimSearchCanLeaveDirectRouteBoundsAroundLong
     }
 }
 
+TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld96YdBounds)
+{
+    // The Ghamoo-ra-to-Sarevess stretch has a submerged wall that forces a
+    // lateral detour wider than 96 yd. With the old margin (96 yd) the A* search
+    // bounds are too tight and the route fails with "no water route" or budget
+    // exhaustion. With the widened 192 yd margin and 40k node budget it succeeds.
+    G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
+    G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
+    auto const wet = [](G3D::Vector3 const&) { return true; };
+    auto const clear = [](G3D::Vector3 const& a, G3D::Vector3 const& b)
+    {
+        float const length = (b - a).length();
+        int const samples = std::max(1, static_cast<int>(std::ceil(length)));
+        for (int i = 0; i <= samples; ++i)
+        {
+            float const t = static_cast<float>(i) / samples;
+            G3D::Vector3 const p = a + (b - a) * t;
+            // Wall from x=20..24, spanning |y|<=130: to bypass it the route must
+            // reach |y|>130, which exceeds the old 96 yd margin but fits in 192.
+            if (p.x >= 20.0f && p.x <= 24.0f && std::abs(p.y) <= 130.0f)
+                return false;
+        }
+        return true;
+    };
+
+    SwimPathfinder::Result const route = SwimPathfinder::BuildCore(start, sarevess, clear, wet);
+    ASSERT_TRUE(route.ok) << route.failureReason;
+    ASSERT_FALSE(route.points.empty());
+    EXPECT_LT((route.points.back() - sarevess).length(), 0.01f);
+    float furthestSideways = 0.0f;
+    for (G3D::Vector3 const& point : route.points)
+        furthestSideways = std::max(furthestSideways, std::abs(point.y));
+    EXPECT_GT(furthestSideways, 130.0f)
+        << "the route must leave the old 96yd margin to get around the 130yd wall";
+    G3D::Vector3 previous = start;
+    for (G3D::Vector3 const& point : route.points)
+    {
+        EXPECT_TRUE(clear(previous, point));
+        previous = point;
+    }
+}
+
 // Blackfathom Deeps (map 48). Live, on the dev realm: 9 guild runs, 0 clears.
 // Five sat out the 7200 s ceiling at 1 to 4 of 7 bosses. The derived order sent
 // the tank to Old Serra'kis (bit 5) straight after Lorgus Jett, behind the
