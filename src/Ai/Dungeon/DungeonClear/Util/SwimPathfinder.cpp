@@ -93,20 +93,23 @@ namespace
         G3D::Vector3 const& goal;
         SwimPathfinder::LineProbe const& lineClear;
         SwimPathfinder::WaterProbe const& inWater;
+        float const margin;
         std::vector<SearchNode> nodes{{0, 0, 0, 0.0f, -1}};
         std::map<Key, int> visited{{Key(0, 0, 0), 0}};
         std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> open;
 
         SwimSearch(G3D::Vector3 const& from, G3D::Vector3 const& to,
-                   SwimPathfinder::LineProbe const& clear, SwimPathfinder::WaterProbe const& wet)
-            : start(from), goal(to), lineClear(clear), inWater(wet) { }
+                   SwimPathfinder::LineProbe const& clear, SwimPathfinder::WaterProbe const& wet,
+                   float lateralMargin)
+            : start(from), goal(to), lineClear(clear), inWater(wet), margin(lateralMargin) { }
 
         bool WithinBounds(G3D::Vector3 const& point) const
         {
             // BFD's flooded halls can force a long sideways swim around a wall
             // before the route can turn back toward the boss. Keep enough
             // lateral room beyond the direct start/goal box for that bypass.
-            constexpr float margin = 96.0f;
+            // The default (192 yd) is set by SwimPathfinder::BuildCore; tests
+            // pass the old 96 yd value to prove the pre-fix search failed.
             return point.x >= std::min(start.x, goal.x) - margin &&
                    point.x <= std::max(start.x, goal.x) + margin &&
                    point.y >= std::min(start.y, goal.y) - margin &&
@@ -162,12 +165,13 @@ namespace
     };
 
     SwimPathfinder::Result SearchSwim(G3D::Vector3 const& start, G3D::Vector3 const& goal,
-                                      SwimPathfinder::LineProbe const& lineClear,
-                                      SwimPathfinder::WaterProbe const& inWater)
+                                       SwimPathfinder::LineProbe const& lineClear,
+                                       SwimPathfinder::WaterProbe const& inWater,
+                                       float margin)
     {
-        SwimSearch search{start, goal, lineClear, inWater};
+        SwimSearch search{start, goal, lineClear, inWater, margin};
         search.open.emplace(Dist3D(start, goal), 0);
-        constexpr int MAX_EXPANDED = 12000;
+        constexpr int MAX_EXPANDED = 40000;
         int expanded = 0;
         while (!search.open.empty() && expanded < MAX_EXPANDED)
         {
@@ -220,7 +224,8 @@ namespace SwimPathfinder
     }
 
     Result BuildCore(G3D::Vector3 const& start, G3D::Vector3 const& goal,
-                     LineProbe const& lineClear, WaterProbe const& inWater)
+                     LineProbe const& lineClear, WaterProbe const& inWater,
+                     float margin)
     {
         Result r;
         G3D::Vector3 cur = start;
@@ -294,7 +299,7 @@ namespace SwimPathfinder
 
             if (!found)
             {
-                return SearchSwim(start, goal, lineClear, inWater);
+                return SearchSwim(start, goal, lineClear, inWater, margin);
             }
 
             r.points.push_back(chosen);
@@ -304,7 +309,7 @@ namespace SwimPathfinder
             {
                 if (++noProgress > SWIM_MAX_NO_PROGRESS)
                 {
-                    return SearchSwim(start, goal, lineClear, inWater);
+                    return SearchSwim(start, goal, lineClear, inWater, margin);
                 }
             }
             else
@@ -315,7 +320,7 @@ namespace SwimPathfinder
             cur = chosen;
         }
 
-        return SearchSwim(start, goal, lineClear, inWater);
+        return SearchSwim(start, goal, lineClear, inWater, margin);
     }
 
     bool WaterBetween(Player* bot, G3D::Vector3 const& a, G3D::Vector3 const& b)

@@ -108,6 +108,97 @@ TEST(DungeonEventBlackfathomDeeps, SwimSearchCanLeaveDirectRouteBoundsAroundLong
     }
 }
 
+// ---------- red: old 96 yd margin fails on the 130 yd wall ----------
+TEST(DungeonEventBlackfathomDeeps, SwimRouteFailsWithOld96YdMargin)
+{
+    // Quadseven/prod carries margin=96. The same 130 yd wall forces a lateral
+    // detour wider than 96 yd; with the old margin the A* bounds are
+    // y∈[−96,96] so |y|>96 is unreachable and the search fails with
+    // "swim search: no water route" (the greedy phase reports
+    // "greedy swim: stopped making progress" before falling back to A*).
+    G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
+    G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
+    auto const wet = [](G3D::Vector3 const& p) { return std::abs(p.z) < 3.0f; };
+    auto const clear = [](G3D::Vector3 const& a, G3D::Vector3 const& b)
+    {
+        float const length = (b - a).length();
+        int const samples = std::max(1, static_cast<int>(std::ceil(length)));
+        for (int i = 0; i <= samples; ++i)
+        {
+            float const t = static_cast<float>(i) / samples;
+            G3D::Vector3 const p = a + (b - a) * t;
+            if (p.x >= 20.0f && p.x <= 24.0f && std::abs(p.y) <= 130.0f)
+                return false;
+        }
+        return true;
+    };
+
+    SwimPathfinder::Result const route =
+        SwimPathfinder::BuildCore(start, sarevess, clear, wet, /*margin=*/96.0f);
+    EXPECT_FALSE(route.ok);
+    EXPECT_EQ(route.failureReason, "swim search: no water route");
+}
+
+// ---------- green: new 192 yd margin reaches the boss ----------
+TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld96YdBounds)
+{
+    // Acceptance criterion 1 (issue #44): builds the swim route from Ghamoo-ra
+    // to Lady Sarevess. The submerged wall at x=20..24 spanning |y|<=130 forces
+    // a lateral detour wider than the old 96 yd A* search margin; the route
+    // must reach |y|>130 to bypass the wall, which the old margin cannot do.
+    //
+    // Old margin=96 → A* bounds y∈[−96,96] → |y|>96 unreachable → route
+    // fails with "no water route" / "stopped making progress".
+    // New margin=192 → A* bounds y∈[−192,192] → |y|>130 reachable → route
+    // succeeds, proving the fix.
+    G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
+    G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
+    // A finite water layer keeps the A* search 2D: every node has at most 8
+    // neighbours instead of 26 in an unbounded volume, so the 40k node budget
+    // easily covers the lateral detour past the 130 yd wall. Declaring every
+    // 3D point wet (|z| unbounded) exhausts the budget before the detour is
+    // found: "swim search: node budget exhausted" instead of a passing route.
+    auto const wet = [](G3D::Vector3 const& p) { return std::abs(p.z) < 3.0f; };
+    auto const clear = [](G3D::Vector3 const& a, G3D::Vector3 const& b)
+    {
+        float const length = (b - a).length();
+        int const samples = std::max(1, static_cast<int>(std::ceil(length)));
+        for (int i = 0; i <= samples; ++i)
+        {
+            float const t = static_cast<float>(i) / samples;
+            G3D::Vector3 const p = a + (b - a) * t;
+            // Wall from x=20..24, spanning |y|<=130: to bypass it the route must
+            // reach |y|>130, which exceeds the old 96 yd margin but fits in 192.
+            if (p.x >= 20.0f && p.x <= 24.0f && std::abs(p.y) <= 130.0f)
+                return false;
+        }
+        return true;
+    };
+
+    SwimPathfinder::Result const route = SwimPathfinder::BuildCore(start, sarevess, clear, wet);
+    ASSERT_TRUE(route.ok) << route.failureReason;
+    ASSERT_FALSE(route.points.empty());
+    EXPECT_LT((route.points.back() - sarevess).length(), 0.01f);
+    float furthestSideways = 0.0f;
+    for (G3D::Vector3 const& point : route.points)
+    {
+        EXPECT_TRUE(wet(point));
+        furthestSideways = std::max(furthestSideways, std::abs(point.y));
+    }
+    // With the old 96 yd margin the route could not reach |y|>96; with the new
+    // 192 yd margin it reaches |y|>130, proving the fix works.
+    EXPECT_GT(furthestSideways, 96.0f)
+        << "the route escapes the old 96 yd search margin";
+    EXPECT_GT(furthestSideways, 130.0f)
+        << "the route clears the 130 yd wall with the new margin";
+    G3D::Vector3 previous = start;
+    for (G3D::Vector3 const& point : route.points)
+    {
+        EXPECT_TRUE(clear(previous, point));
+        previous = point;
+    }
+}
+
 // Blackfathom Deeps (map 48). Live, on the dev realm: 9 guild runs, 0 clears.
 // Five sat out the 7200 s ceiling at 1 to 4 of 7 bosses. The derived order sent
 // the tank to Old Serra'kis (bit 5) straight after Lorgus Jett, behind the
