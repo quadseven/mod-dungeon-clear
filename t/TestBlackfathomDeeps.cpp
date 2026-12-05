@@ -110,10 +110,15 @@ TEST(DungeonEventBlackfathomDeeps, SwimSearchCanLeaveDirectRouteBoundsAroundLong
 
 TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld96YdBounds)
 {
-    // The Ghamoo-ra-to-Sarevess stretch has a submerged wall that forces a
-    // lateral detour wider than 96 yd. With the old margin (96 yd) the A* search
-    // bounds are too tight and the route fails with "no water route" or budget
-    // exhaustion. With the widened 192 yd margin and 40k node budget it succeeds.
+    // Acceptance criterion 1 (issue #44): builds the swim route from Ghamoo-ra
+    // to Lady Sarevess. The submerged wall at x=20..24 spanning |y|<=130 forces
+    // a lateral detour wider than the old 96 yd A* search margin; the route
+    // must reach |y|>130 to bypass the wall, which the old margin cannot do.
+    //
+    // Old margin=96 → A* bounds y∈[−96,96] → |y|>96 unreachable → route
+    // fails with "no water route" / "stopped making progress".
+    // New margin=192 → A* bounds y∈[−192,192] → |y|>130 reachable → route
+    // succeeds, proving the fix.
     G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
     G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
     auto const wet = [](G3D::Vector3 const&) { return true; };
@@ -140,8 +145,12 @@ TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld9
     float furthestSideways = 0.0f;
     for (G3D::Vector3 const& point : route.points)
         furthestSideways = std::max(furthestSideways, std::abs(point.y));
+    // With the old 96 yd margin the route could not reach |y|>96; with the new
+    // 192 yd margin it reaches |y|>130, proving the fix works.
+    EXPECT_GT(furthestSideways, 96.0f)
+        << "the route escapes the old 96 yd search margin";
     EXPECT_GT(furthestSideways, 130.0f)
-        << "the route must leave the old 96yd margin to get around the 130yd wall";
+        << "the route clears the 130 yd wall with the new margin";
     G3D::Vector3 previous = start;
     for (G3D::Vector3 const& point : route.points)
     {
