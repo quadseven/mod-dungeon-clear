@@ -108,6 +108,38 @@ TEST(DungeonEventBlackfathomDeeps, SwimSearchCanLeaveDirectRouteBoundsAroundLong
     }
 }
 
+// ---------- red: old 96 yd margin fails on the 130 yd wall ----------
+TEST(DungeonEventBlackfathomDeeps, SwimRouteFailsWithOld96YdMargin)
+{
+    // Quadseven/prod carries margin=96. The same 130 yd wall forces a lateral
+    // detour wider than 96 yd; with the old margin the A* bounds are
+    // y∈[−96,96] so |y|>96 is unreachable and the search fails with
+    // "swim search: no water route" (the greedy phase reports
+    // "greedy swim: stopped making progress" before falling back to A*).
+    G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
+    G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
+    auto const wet = [](G3D::Vector3 const& p) { return std::abs(p.z) < 3.0f; };
+    auto const clear = [](G3D::Vector3 const& a, G3D::Vector3 const& b)
+    {
+        float const length = (b - a).length();
+        int const samples = std::max(1, static_cast<int>(std::ceil(length)));
+        for (int i = 0; i <= samples; ++i)
+        {
+            float const t = static_cast<float>(i) / samples;
+            G3D::Vector3 const p = a + (b - a) * t;
+            if (p.x >= 20.0f && p.x <= 24.0f && std::abs(p.y) <= 130.0f)
+                return false;
+        }
+        return true;
+    };
+
+    SwimPathfinder::Result const route =
+        SwimPathfinder::BuildCore(start, sarevess, clear, wet, /*margin=*/96.0f);
+    EXPECT_FALSE(route.ok);
+    EXPECT_EQ(route.failureReason, "swim search: no water route");
+}
+
+// ---------- green: new 192 yd margin reaches the boss ----------
 TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld96YdBounds)
 {
     // Acceptance criterion 1 (issue #44): builds the swim route from Ghamoo-ra
