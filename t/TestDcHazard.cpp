@@ -1066,3 +1066,99 @@ TEST(DcHazardBlackrockDepthsTest, IronHallHopLineIsLoggedAtInfo)
     ASSERT_NE(call, std::string::npos);
     EXPECT_EQ(code.substr(call, 9), "LOG_INFO(") << "the Iron Hall hop must log at INFO (#114)";
 }
+
+// #114, the 2026-11-10 hold (run 1764856): four members burned to the Ironhand
+// Guardians at about (1378, -639, -92) with every death sample reading "out of
+// combat, 0 enemies engaged, targeted by nobody", and the hop never fired. The
+// probe gated the whole rule on PartyTank, and PartyTank goes null on every
+// state where no run steers the party — a pause, a door auto-pause, and the
+// skip that empties the boss list and disables the run. In that state the fire
+// kept pulsing and nothing in the module moved the party: the guardians are
+// faction 15 with no threat, so stock combat never sees them either.
+//
+// The fire is a law of the hall, not of the run. Three fixtures pin it: the
+// probe must reach its decision without a tank (source contract), the no-run
+// goal is the member's own spot and lands on the nearest fire-free stop
+// (kernel), and the fought-target rule that keeps the Magmus fight in the hall
+// is independent of that goal (kernel, box 4).
+TEST(DcHazardBlackrockDepthsTest, IronHallHopDecidesWithoutAPartyTank)
+{
+    std::string const code = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Action/DcIronHallSafeSpotAction.cpp"));
+    std::size_t const tank = code.find("DcKey::PartyTank");
+    ASSERT_NE(tank, std::string::npos);
+    std::size_t const latch = code.find("st.ironHallHopMs", tank);
+    ASSERT_NE(latch, std::string::npos) << "the hop latch moved";
+    // Between the tank lookup and the latch sits the gate and nothing else. On
+    // the 2026-11-10 build that gate was `if (!tank) { ClearHop; return v; }`:
+    // a member with no tank never reached the decision at all.
+    std::string const between = code.substr(tank, latch - tank);
+    EXPECT_EQ(between.find("return"), std::string::npos)
+        << "the Iron Hall hop must not gate on PartyTank (#114): a bot no run "
+           "steers, stopped in the fire, still hops";
+}
+
+TEST(DcHazardBlackrockDepthsTest, IronHallHopWithoutARunPicksTheNearestStop)
+{
+    namespace B = DcBlackrockDepths;
+    DcIronHall::Inputs in;
+    // Stopped in the middle band's lane, on the centre line by the deaths'
+    // own y, out of combat with no target and no run: the goal is the member's
+    // own spot, which is what sends it to the nearest stop rather than toward
+    // a tank that is not there.
+    in.x = 1380.5f;
+    in.y = -632.6f;
+    in.goalX = in.x;
+    in.goalY = in.y;
+    in.slotSeed = 12345;
+    DcIronHall::Verdict v = DcIronHall::Decide(in);
+    ASSERT_TRUE(v.hop);
+    EXPECT_FALSE(v.redirect);
+    // Gap 2: its centre x (1380.6) is a tenth of a yard off the centre line
+    // against gap 1's two tenths, so at this y the south stop is nearer by a
+    // hair of geometry, not a rounding artefact.
+    EXPECT_EQ(v.zone, 2u);
+    EXPECT_GE(DcIronHall::FireDistance(v.spot.x, v.spot.y), B::IRON_HALL_FIRE_KEEPOUT + 1.0f)
+        << "the hop lands a yard clear of the fire it hopped out of";
+    EXPECT_TRUE(DcIronHall::InHall(v.spot.x, v.spot.y, B::IRON_HALL_FLOOR_Z));
+    EXPECT_EQ(DcIronHall::ZoneOf(v.spot.x, v.spot.y), static_cast<int>(v.zone));
+}
+
+TEST(DcHazardBlackrockDepthsTest, IronHallFoughtTargetIsIndependentOfTheGoal)
+{
+    namespace B = DcBlackrockDepths;
+    // Box 4: the Magmus fight is not disturbed. A melee bot in the south
+    // band's fire keeps an in-reach hop onto gap 2 whether the goal is its
+    // tank up north or its own spot (the no-run goal) — the fought-target
+    // rule short-circuits the goal, so the no-run change cannot move a bot
+    // off Magmus.
+    DcIronHall::Inputs in;
+    in.x = 1380.5f;
+    in.y = -677.5f;
+    in.hasTarget = true;
+    in.targetX = B::MAGMUS_X;
+    in.targetY = B::MAGMUS_Y;
+    in.reach = 4.5f;
+    in.slotSeed = 7;
+    ASSERT_TRUE(DcIronHall::InFire(in.x, in.y));
+
+    DcIronHall::Inputs runDown = in;
+    runDown.goalX = in.x;
+    runDown.goalY = in.y;
+    DcIronHall::Inputs runUp = in;
+    runUp.goalX = 1380.5f;
+    runUp.goalY = -562.5f;
+
+    DcIronHall::Verdict down = DcIronHall::Decide(runDown);
+    DcIronHall::Verdict up = DcIronHall::Decide(runUp);
+    ASSERT_TRUE(down.hop);
+    ASSERT_TRUE(up.hop);
+    EXPECT_TRUE(down.inReach);
+    EXPECT_TRUE(up.inReach);
+    EXPECT_EQ(down.zone, 2u);
+    EXPECT_EQ(up.zone, 2u);
+    EXPECT_FLOAT_EQ(down.spot.x, up.spot.x);
+    EXPECT_FLOAT_EQ(down.spot.y, up.spot.y);
+    EXPECT_LE(std::hypot(down.spot.x - B::MAGMUS_X, down.spot.y - B::MAGMUS_Y), runDown.reach)
+        << "the hop keeps the bot swinging at Magmus from gap 2";
+}
