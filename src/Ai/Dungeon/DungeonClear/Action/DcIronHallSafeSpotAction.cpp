@@ -87,14 +87,17 @@ namespace
             return v;
         }
 
-        // Members of a running clear only; a paused or finished run hands the
-        // bot back to its player.
+        // THE FIRE RULE IS A LAW OF THE HALL, NOT OF THE RUN (#114). This used to
+        // gate the whole rule on PartyTank ("members of a running clear only; a
+        // paused or finished run hands the bot back to its player"), and PartyTank
+        // goes null on every state where no run steers the party — a pause, a door
+        // auto-pause, the skip that empties the boss list and disables the run. On
+        // the 2026-11-10 hold (run 1764856) that gate stood between four burning
+        // members and the decision: the guardians are faction 15 with no threat, so
+        // the party read as out of combat, stock combat never saw the fire, and
+        // nothing else in the module moved them. The gate is gone; what the run
+        // owns is only the GOAL below.
         Player* tank = botAI->GetAiObjectContext()->GetValue<Player*>(DcKey::PartyTank)->Get();
-        if (!tank)
-        {
-            ClearHop(st);
-            return v;
-        }
 
         // A hop in flight keeps the tick until it lands.
         if (st.ironHallHopMs)
@@ -122,7 +125,7 @@ namespace
             in.destY = end.y;
         }
 
-        in.isLeader = tank == bot || DcLeaderSignal::IsDungeonClearLeader(bot);
+        in.isLeader = tank && (tank == bot || DcLeaderSignal::IsDungeonClearLeader(bot));
         if (in.isLeader)
         {
             // The way on: Magmus while he stands, then the throne door.
@@ -137,10 +140,18 @@ namespace
                 in.goalY = B::IRON_HALL_HOP_MIN_Y;
             }
         }
-        else
+        else if (tank)
         {
             in.goalX = tank->GetPositionX();
             in.goalY = tank->GetPositionY();
+        }
+        else
+        {
+            // No run steering (#114): the goal is the member's own spot, which
+            // sends ZoneToward to the nearest stop. The fire rule still applies;
+            // only the way on is a run decision.
+            in.goalX = in.x;
+            in.goalY = in.y;
         }
 
         Unit* victim = bot->GetVictim();

@@ -35,6 +35,13 @@
 //     owns it.
 //   * In the fire and STOPPED (or about to be): hop.
 //
+// The rule holds whether or not a run steers the member (#114): the fire is a
+// law of the hall, and a paused, disabled or finished run (no party tank) used
+// to gate the whole hop off while the guardians kept pulsing — the 2026-11-10
+// hold burned four members that way. The run owns only the GOAL: the tank for
+// a follower, the way on for the leader. With neither, the goal is the
+// member's own spot and the hop lands on the nearest stop.
+//
 // Which slot:
 //   1. In a fight, the nearest slot from which it can still hit its target —
 //      Magmus stands in gap 2, so melee and casters both keep swinging from it.
