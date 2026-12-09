@@ -67,7 +67,9 @@ TEST(DungeonEventBlackfathomDeeps, SwimSearchCanLeaveDirectRouteBoundsAroundLong
 {
     G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
     G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
-    auto const wet = [](G3D::Vector3 const&) { return true; };
+    // Model the flooded hall as a finite water layer. An unbounded 3D water
+    // volume lets A* spend its node budget exploring irrelevant vertical space.
+    auto const wet = [](G3D::Vector3 const& p) { return std::abs(p.z) < 3.0f; };
     auto const clear = [](G3D::Vector3 const& a, G3D::Vector3 const& b)
     {
         float const length = (b - a).length();
@@ -90,6 +92,7 @@ TEST(DungeonEventBlackfathomDeeps, SwimSearchCanLeaveDirectRouteBoundsAroundLong
     for (G3D::Vector3 const& point : route.points)
     {
         EXPECT_TRUE(clear(previous, point));
+        EXPECT_TRUE(wet(point));
         previous = point;
     }
 }
