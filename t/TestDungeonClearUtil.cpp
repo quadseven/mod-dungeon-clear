@@ -5,6 +5,7 @@
 
 #include "gtest/gtest.h"
 #include "DungeonClearUtil.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcCommandParam.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorIndex.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEncounterChests.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
@@ -1117,4 +1118,54 @@ TEST(DcEncounterChestsTest, TrashAndHookOwnedChestsAreNot)
     EXPECT_FALSE(DcEncounterChests::IsEncounterChest(184465));  // Cache of the Legion (Mechanar hook)
     EXPECT_FALSE(DcEncounterChests::IsEncounterChest(185119));  // Dust Covered Chest (chess conductor)
     EXPECT_FALSE(DcEncounterChests::IsEncounterChest(0));
+}
+
+// `.dc go` takes a boss entry or a name from any player in the group. An entry
+// is all digits and fits 32 bits; anything else is a name. Nothing here throws:
+// the chat path catches no exception, so a throw ends the worldserver
+// (mod-dungeon-clear#193).
+TEST(DcCommandParam, ReadsAnEntryThatFits)
+{
+    EXPECT_EQ(DcCommandParam::ParseEntry("9019"), std::optional<uint32>(9019u));  // Emperor Dagran Thaurissan
+    EXPECT_EQ(DcCommandParam::ParseEntry("0"), std::optional<uint32>(0u));
+    EXPECT_EQ(DcCommandParam::ParseEntry("4294967295"), std::optional<uint32>(4294967295u));
+}
+
+TEST(DcCommandParam, ANumberPastThirtyTwoBitsIsNotAnEntry)
+{
+    // One past 32 bits: std::stoul read it on Linux and the cast to uint32 made it 0.
+    EXPECT_FALSE(DcCommandParam::ParseEntry("4294967296").has_value());
+    // Past unsigned long on every platform: std::stoul threw std::out_of_range.
+    EXPECT_NO_THROW(DcCommandParam::ParseEntry("99999999999999999999"));
+    EXPECT_FALSE(DcCommandParam::ParseEntry("99999999999999999999").has_value());
+    EXPECT_FALSE(DcCommandParam::ParseEntry(std::string(400, '9')).has_value());
+}
+
+TEST(DcCommandParam, AnythingButDigitsIsAName)
+{
+    EXPECT_FALSE(DcCommandParam::ParseEntry("").has_value());
+    EXPECT_FALSE(DcCommandParam::ParseEntry("-1").has_value());
+    EXPECT_FALSE(DcCommandParam::ParseEntry("+5").has_value());
+    EXPECT_FALSE(DcCommandParam::ParseEntry(" 12").has_value());
+    EXPECT_FALSE(DcCommandParam::ParseEntry("12a").has_value());
+    EXPECT_FALSE(DcCommandParam::ParseEntry("Magmus").has_value());
+    EXPECT_FALSE(DcCommandParam::ParseEntry(std::string("1\xb2")).has_value());  // a byte past ASCII
+}
+
+// The chat actions read player-typed parameters on the world thread. A throwing
+// std::sto* there is a worldserver crash, so the file reads numbers through
+// DcCommandParam instead.
+TEST(DcCommandParam, ChatActionsCallNoThrowingNumberParse)
+{
+    std::string const code = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai" / "Dungeon" / "DungeonClear" / "Action" /
+        "DungeonClearChatActions.cpp"));
+    ASSERT_FALSE(code.empty());
+    for (char const* parse : {"stoi", "stol", "stoll", "stoul", "stoull", "stof", "stod", "stold"})
+    {
+        std::vector<std::size_t> const hits = DcSourceScan::CallOffsets(code, parse);
+        for (std::size_t const at : hits)
+            ADD_FAILURE() << "DungeonClearChatActions.cpp:" << DcSourceScan::LineOf(code, at)
+                          << " calls std::" << parse << ", which throws on a player's bad input";
+    }
 }
