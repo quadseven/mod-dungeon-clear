@@ -29,6 +29,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonWingRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcCommandParam.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorPolicy.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPlayerbotCompat.h"
@@ -1109,7 +1110,11 @@ bool DcGoAction::Execute(Event event)
         return false;
     }
 
-    bool isNumeric = !param.empty() && std::all_of(param.begin(), param.end(), ::isdigit);
+    // An entry only when it is all digits and fits 32 bits; any other text is a
+    // name. Never std::stoul: it throws on a long number, and nothing on the
+    // chat path catches it (mod-dungeon-clear#193).
+    std::optional<uint32> const numericEntry = DcCommandParam::ParseEntry(param);
+    bool const isNumeric = numericEntry.has_value();
     std::string query = param;
     std::transform(query.begin(), query.end(), query.begin(), ::tolower);
 
@@ -1118,7 +1123,7 @@ bool DcGoAction::Execute(Event event)
     {
         if (isNumeric)
         {
-            uint32 const entry = std::stoul(param);
+            uint32 const entry = *numericEntry;
             for (auto const& info : list)
                 if (info.entry == entry)
                     return &info;
@@ -1188,7 +1193,7 @@ bool DcGoAction::Execute(Event event)
         for (DungeonEvent const* ev : DungeonEventRegistry::Conditional(bot->GetMapId(), goDifficulty))
         {
             bool keyMatch = isNumeric &&
-                std::stoul(param) == DungeonEventExecutor::ConditionalLatchKey(ev->id);
+                *numericEntry == DungeonEventExecutor::ConditionalLatchKey(ev->id);
             std::string evName = ev->name;
             std::transform(evName.begin(), evName.end(), evName.begin(), ::tolower);
             bool nameMatch = !isNumeric && evName.find(query) != std::string::npos;
