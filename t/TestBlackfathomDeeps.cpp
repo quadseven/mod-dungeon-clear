@@ -156,12 +156,15 @@ TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld9
     // route succeeds, proving the fix.
     G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
     G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
-    // A finite water layer keeps the A* search 2D: every node has at most 8
-    // neighbours instead of 26 in an unbounded volume. On the 4 yd lattice the
-    // 192 yd box holds about 122 x 97 = 11.8k water nodes, under the 12000
-    // node budget, so the search reaches the detour without raising it.
-    // Declaring every 3D point wet (|z| unbounded) exhausts the budget before
-    // the detour is found: "swim search: node budget exhausted".
+    // A finite water layer keeps the A* search 2D: the lattice steps 4 yd, so
+    // with |z| < 3 only the z = 0 layer is wet (z = +-4 is dry; dry nodes are
+    // accepted only within SWIM_EXIT_RADIUS of the goal). The 192 yd box then
+    // spans x index -48..73 and y index -48..48, at most 122 x 97 = 11834
+    // water nodes, and the 880 yd path-cost cap prunes more, so even an
+    // exhaustive search stays under the 12000 node budget. ASSERT_TRUE on
+    // route.ok below pins that: a "swim search: node budget exhausted" result
+    // fails the test with that reason. Declaring every 3D point wet (|z|
+    // unbounded) exhausts the budget before the detour is found.
     auto const wet = [](G3D::Vector3 const& p) { return std::abs(p.z) < 3.0f; };
     auto const clear = [](G3D::Vector3 const& a, G3D::Vector3 const& b)
     {
