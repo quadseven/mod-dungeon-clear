@@ -111,11 +111,14 @@ TEST(DungeonEventBlackfathomDeeps, SwimSearchCanLeaveDirectRouteBoundsAroundLong
 // ---------- red: old 96 yd margin fails on the 130 yd wall ----------
 TEST(DungeonEventBlackfathomDeeps, SwimRouteFailsWithOld96YdMargin)
 {
-    // Quadseven/prod carries margin=96. The same 130 yd wall forces a lateral
-    // detour wider than 96 yd; with the old margin the A* bounds are
-    // y∈[−96,96] so |y|>96 is unreachable and the search fails with
-    // "swim search: no water route" (the greedy phase reports
-    // "greedy swim: stopped making progress" before falling back to A*).
+    // quadseven/prod carries margin=96 and the same 12000 node budget, so
+    // this call runs the base branch's search. The 130 yd wall forces a
+    // lateral detour wider than 96 yd; with the old margin the A* bounds are
+    // |y| <= 96, so the bypass is unreachable and the search empties its open
+    // set with "swim search: no water route", the reason the live log printed
+    // before the Lady Sarevess dead-end. BuildCore's greedy phase stops making
+    // progress first and falls back to that search, so the greedy reason the
+    // ticket quotes never reaches the caller on this branch.
     G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
     G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
     auto const wet = [](G3D::Vector3 const& p) { return std::abs(p.z) < 3.0f; };
@@ -147,17 +150,18 @@ TEST(DungeonEventBlackfathomDeeps, SwimRouteClearsALongWallThatNeedsMoreThanOld9
     // a lateral detour wider than the old 96 yd A* search margin; the route
     // must reach |y|>130 to bypass the wall, which the old margin cannot do.
     //
-    // Old margin=96 → A* bounds y∈[−96,96] → |y|>96 unreachable → route
-    // fails with "no water route" / "stopped making progress".
-    // New margin=192 → A* bounds y∈[−192,192] → |y|>130 reachable → route
-    // succeeds, proving the fix.
+    // Old margin=96: A* bounds |y| <= 96, the bypass is unreachable and the
+    // route fails with "swim search: no water route" (the red test above).
+    // New margin=192: A* bounds |y| <= 192, |y| > 130 is reachable and the
+    // route succeeds, proving the fix.
     G3D::Vector3 const start(0.0f, 0.0f, 0.0f);
     G3D::Vector3 const sarevess(100.0f, 0.0f, 0.0f);
     // A finite water layer keeps the A* search 2D: every node has at most 8
-    // neighbours instead of 26 in an unbounded volume, so the 40k node budget
-    // easily covers the lateral detour past the 130 yd wall. Declaring every
-    // 3D point wet (|z| unbounded) exhausts the budget before the detour is
-    // found: "swim search: node budget exhausted" instead of a passing route.
+    // neighbours instead of 26 in an unbounded volume. On the 4 yd lattice the
+    // 192 yd box holds about 122 x 97 = 11.8k water nodes, under the 12000
+    // node budget, so the search reaches the detour without raising it.
+    // Declaring every 3D point wet (|z| unbounded) exhausts the budget before
+    // the detour is found: "swim search: node budget exhausted".
     auto const wet = [](G3D::Vector3 const& p) { return std::abs(p.z) < 3.0f; };
     auto const clear = [](G3D::Vector3 const& a, G3D::Vector3 const& b)
     {

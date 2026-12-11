@@ -171,7 +171,12 @@ namespace
     {
         SwimSearch search{start, goal, lineClear, inWater, margin};
         search.open.emplace(Dist3D(start, goal), 0);
-        constexpr int MAX_EXPANDED = 40000;
+        // Kept at the deployed 12000: each expanded node probes up to 26
+        // neighbours with a VMAP line test on the worldserver tick, so the
+        // wider 192 yd box widens where the search may go, not how long it
+        // may run. A live "node budget exhausted" line is the signal to
+        // measure before raising it.
+        constexpr int MAX_EXPANDED = 12000;
         int expanded = 0;
         while (!search.open.empty() && expanded < MAX_EXPANDED)
         {
