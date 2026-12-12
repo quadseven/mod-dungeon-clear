@@ -60,9 +60,9 @@ fi
 # code fence does not count.
 repo_part="$(sed -n "/^${MARKER}$/,\$p" "$AGENTS")"
 
-{
-  printf '%s\n' "$synced"
-  printf '%s\n' "$repo_part"
-} > "$AGENTS"
+if ! { printf '%s\n' "$synced"; printf '%s\n' "$repo_part"; } > "$AGENTS"; then
+  echo "sync_agents: failed to write $AGENTS" >&2
+  exit 1
+fi
 
 echo "sync_agents: synced ${REPO}@${SHA} into $AGENTS"
