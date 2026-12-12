@@ -54,6 +54,12 @@ Required by ruleset on `quadseven/prod`: `Grug - Chief` and `Grug - Elder`. Noth
 - Tunables are read through `DcSettings`, decision cores use no RNG primitives, and code must build under MSVC. The three lints above enforce these.
 - `.gitattributes` forces LF.
 
+## Pitfalls
+
+Each line comes from review findings and failed CI runs on pull requests opened from 2026-11-28 to 2026-12-12: the trap, what it looks like, the fix, and pull requests it cost.
+
+- Lookup test for a behavior criterion: a criterion that asks for a test reproducing an observed wipe or stall is not met by a registry or table lookup (`EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(289))`), a synthetic scan, or no test at all, and Elder marks it `acceptance-criterion-unmet` (5 findings on 3 PRs: #186, #187, #188). Drive the route, sweep or pull in the test so it fails on the old code, or leave the box unticked and link the ticket with `Part of`.
+
 ## How it ships
 
 Merging deploys nothing. A private deploy repo pins the module SHA, and a worldserver roll logs every bot out. The procedure is `docs/ROLLS.md` in `quadseven/wow-overseer`. Label a merged, undeployed ticket `loom:merged`; `loom:shipped` means it runs on the realm and its proof was seen.
