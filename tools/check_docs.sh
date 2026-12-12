@@ -34,10 +34,17 @@ if printf '%s\n' "$repo_part" | grep -qE '^# [^#]'; then
   fail=1
 fi
 
-# 3. Repo-specific part has exactly six H2 headings
-h2_count="$(printf '%s\n' "$repo_part" | grep -cE '^## ' || true)"
-if [ "$h2_count" -ne 6 ]; then
-  echo "check_docs: repo-specific part of $AGENTS has $h2_count H2 headings, expected 6" >&2
+# 3. Repo-specific part has exactly six H2 headings, in order
+h2_headings="$(printf '%s\n' "$repo_part" | grep -E '^## ' | sed 's/^## //')"
+expected="This repo
+Read this before changing bot behaviour
+Build, test, lint
+Checks on a pull request
+How it ships
+How work moves here"
+if [ "$h2_headings" != "$expected" ]; then
+  echo "check_docs: repo-specific part of $AGENTS headings are not the six expected headings in order:" >&2
+  printf '%s\n' "$h2_headings" >&2
   fail=1
 fi
 
@@ -46,7 +53,7 @@ if ! grep -q "AGENTS.md" "$CLAUDE"; then
   echo "check_docs: $CLAUDE does not reference AGENTS.md" >&2
   fail=1
 fi
-if grep -qE '^## (The five rules|Branches|Layout|Build|Checks|How it ships)' "$CLAUDE"; then
+if grep -qE '^## (Branches|Layout|Build, test, lint|Checks on a pull request|How it ships|How work moves here|Read this before changing bot behaviour|This repo)' "$CLAUDE"; then
   echo "check_docs: $CLAUDE duplicates workflow detail that belongs in AGENTS.md" >&2
   fail=1
 fi
