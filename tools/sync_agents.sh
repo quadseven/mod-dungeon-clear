@@ -39,7 +39,9 @@ if [ "$marker_count" -gt 1 ]; then
   echo "sync_agents: template contains $marker_count marker lines; refusing to sync" >&2
   exit 1
 fi
-synced="$(sed -n "1,/^${MARKER}$/p" "$tmp")"
+# Cut at the last marker line in the template, so any marker text hidden
+# in the template body above the real marker cannot shorten the synced block.
+synced="$(awk -v m="$MARKER" 'index($0,m)==1{last=NR} {lines[NR]=$0} END{for(i=1;i<=last;i++) print lines[i]}' "$tmp")"
 
 if ! grep -qF "$MARKER" "$AGENTS"; then
   echo "sync_agents: local $AGENTS lacks the $MARKER marker" >&2
