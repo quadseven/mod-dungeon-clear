@@ -58,8 +58,11 @@ if [ "$local_marker_count" -gt 1 ]; then
 fi
 
 # Keep everything from the FIRST exact marker line at column zero to EOF
-# as the repo part. Anchor to column zero so an indented marker inside a
-# code fence does not count.
+# as the repo part. Anchor to column zero (^ in the regex) so an indented
+# marker inside a code fence does not count. Reject if the local file
+# contains a duplicate marker line, so a marker hidden inside a code fence
+# or comment cannot make the split cut at the wrong line and scribble over
+# genuine repo content.
 repo_part="$(sed -n "/^${MARKER}$/,\$p" "$AGENTS")"
 
 if ! { printf '%s\n' "$synced"; printf '%s\n' "$repo_part"; } > "$AGENTS"; then
