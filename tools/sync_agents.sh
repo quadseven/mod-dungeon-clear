@@ -31,7 +31,14 @@ if ! grep -qF "$MARKER" "$tmp"; then
 fi
 
 # Split the template at the marker: everything up to and including the
-# marker line is the synced block.
+# FINAL marker line is the synced block. Fail if the marker appears more
+# than once in the template, so a marker hidden in the template body
+# cannot truncate the synced block too early.
+marker_count="$(grep -cF "$MARKER" "$tmp" || true)"
+if [ "$marker_count" -gt 1 ]; then
+  echo "sync_agents: template contains $marker_count marker lines; refusing to sync" >&2
+  exit 1
+fi
 synced="$(sed -n "1,/^${MARKER}$/p" "$tmp")"
 
 if ! grep -qF "$MARKER" "$AGENTS"; then
@@ -39,7 +46,18 @@ if ! grep -qF "$MARKER" "$AGENTS"; then
   exit 1
 fi
 
-# Keep everything from the marker line to end of file as the repo part.
+# Reject a local repo part that contains a duplicate marker line, so a
+# marker hidden inside a code fence or comment cannot make the split cut
+# at the wrong line and scribble over genuine repo content.
+local_marker_count="$(grep -cF "$MARKER" "$AGENTS" || true)"
+if [ "$local_marker_count" -gt 1 ]; then
+  echo "sync_agents: local $AGENTS contains $local_marker_count marker lines; refusing to sync" >&2
+  exit 1
+fi
+
+# Keep everything from the FIRST exact marker line at column zero to EOF
+# as the repo part. Anchor to column zero so an indented marker inside a
+# code fence does not count.
 repo_part="$(sed -n "/^${MARKER}$/,\$p" "$AGENTS")"
 
 {

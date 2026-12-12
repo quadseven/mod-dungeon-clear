@@ -29,7 +29,7 @@ fi
 
 # 2. Repo-specific part has no H1
 repo_part="$(sed -n "/^${MARKER}$/,\$p" "$AGENTS")"
-if printf '%s\n' "$repo_part" | grep -qE '^# [^#]'; then
+if printf '%s\n' "$repo_part" | grep -qE '^# '; then
   echo "check_docs: repo-specific part of $AGENTS has an H1; remove it" >&2
   fail=1
 fi
