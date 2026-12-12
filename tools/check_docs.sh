@@ -6,7 +6,8 @@
 #   1. AGENTS.md has the sync marker and a repo-specific part below it.
 #   2. The repo-specific part has no H1 (# heading).
 #   3. The repo-specific part has exactly six H2 (##) headings, in order.
-#   4. CLAUDE.md is a pointer to AGENTS.md (mentions AGENTS.md, does not
+#   4. The repo-specific part is closed by the repo-specific end marker.
+#   5. CLAUDE.md is a pointer to AGENTS.md (mentions AGENTS.md, does not
 #      duplicate the shared block or workflow detail).
 #
 # Usage: bash tools/check_docs.sh
@@ -45,6 +46,12 @@ How work moves here"
 if [ "$h2_headings" != "$expected" ]; then
   echo "check_docs: repo-specific part of $AGENTS headings are not the six expected headings in order:" >&2
   printf '%s\n' "$h2_headings" >&2
+  fail=1
+fi
+
+END_MARKER="<!-- repo-specific end -->"
+if ! printf '%s\n' "$repo_part" | grep -qF "$END_MARKER"; then
+  echo "check_docs: repo-specific part of $AGENTS missing the $END_MARKER end marker" >&2
   fail=1
 fi
 

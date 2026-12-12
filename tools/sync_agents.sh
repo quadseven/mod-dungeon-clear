@@ -57,6 +57,20 @@ if [ "$local_marker_count" -gt 1 ]; then
   exit 1
 fi
 
+# Reject if the marker appears inside a markdown code fence (```...```),
+# so a fence in the repo part cannot shield a marker from the column-zero
+# anchor and cause the split to cut at the wrong line.
+if awk -v m="$MARKER" '
+  /^```/{fence=!fence; next}
+  fence && index($0,m)==1 {exit 1}
+  END{exit 0}
+' "$AGENTS"; then
+  :
+else
+  echo "sync_agents: local $AGENTS has the $MARKER marker inside a code fence; refusing to sync" >&2
+  exit 1
+fi
+
 # Keep everything from the FIRST exact marker line at column zero to EOF
 # as the repo part. Anchor to column zero (^ in the regex) so an indented
 # marker inside a code fence does not count. Reject if the local file

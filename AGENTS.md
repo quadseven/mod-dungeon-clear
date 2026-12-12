@@ -499,6 +499,10 @@ Every repo needs a PR and `Grug - Chief`; some add test jobs; some add
 pushing, and read the failing workflow file before guessing at a red check.
 
 - Shared workflows: none. Every workflow here lives in this repo.
+- AGENTS.md sync: `tools/sync_agents.sh` replaces the synced block from
+  quadseven/infra-public at a pinned SHA; `tools/check_docs.sh` validates
+  the repo-specific part and the CLAUDE.md pointer. Both are listed in
+  `tools/README.md` and `.loom/validation.conf`.
 - Leak scan: not called here, so nothing in CI catches a private name or
   a cross-repo ref. Read every diff and PR body for them before posting.
   Bare `#N` means this repo.
