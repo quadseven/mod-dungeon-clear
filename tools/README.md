@@ -25,9 +25,12 @@ and issue `SELECT`s only — they write nothing, to the DB or to disk.
 | `check_config_reads.py` | build guard: every tunable must be read via `DcSettings` | `src/` |
 | `check_determinism.sh` | determinism guard for the decision cores (comments exempt) | `src/` |
 | `dc-feature.sh` | starts a feature in an isolated git worktree | git |
+| `sync_agents.sh` | replaces the synced block of AGENTS.md with the infra-public template at a pinned SHA | none |
+| `check_docs.sh` | validates the AGENTS.md repo-specific part and CLAUDE.md pointer | none |
 
 `check_config_reads.py` and `check_determinism.sh` are CI/build-time guards, not
-runtime code either.
+runtime code either. `sync_agents.sh` and `check_docs.sh` are docs guards run
+from the shell by the lane before pushing.
 
 `dc_test_run.py` is the entry point for "look at run tr-…": it resolves the
 record out of `dc_testruns.jsonl` (or `dc_testrun_live.json` if the run is still
