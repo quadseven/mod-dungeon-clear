@@ -554,5 +554,3 @@ Chief's rules and every `/grug` verb: the README in `quadseven/grug`,
 whose `make chief-check` tests a body before posting. Fleet log: issue 30
 in `quadseven/loom`. File a factory fault there as `loom:factory`. Poll
 `gh` at most once per 5 minutes.
-
-<!-- repo-specific end -->
