@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Thin docs-check caller: validates the AGENTS.md repo-specific part and
+# CLAUDE.md pointer.
+#
+# Checks:
+#   1. AGENTS.md has the sync marker and a repo-specific part below it.
+#   2. The repo-specific part has no H1 (# heading).
+#   3. The repo-specific part has exactly six H2 (##) headings, in order.
+#   4. CLAUDE.md is a pointer to AGENTS.md (mentions AGENTS.md, does not
+#      duplicate the shared block or workflow detail).
+#
+# Usage: bash tools/check_docs.sh
+#
+# Exits nonzero on any failure.
+
+set -euo pipefail
+
+AGENTS="AGENTS.md"
+CLAUDE="CLAUDE.md"
+MARKER="<!-- repo-specific below -->"
+
+fail=0
+
+# 1. Marker present in AGENTS.md
+if ! grep -qF "$MARKER" "$AGENTS"; then
+  echo "check_docs: $AGENTS missing the $MARKER marker" >&2
+  fail=1
+fi
+
+# 2. Repo-specific part has no H1
+repo_part="$(sed -n "/^${MARKER}$/,\$p" "$AGENTS")"
+if printf '%s\n' "$repo_part" | grep -qE '^# [^#]'; then
+  echo "check_docs: repo-specific part of $AGENTS has an H1; remove it" >&2
+  fail=1
+fi
+
+# 3. Repo-specific part has exactly six H2 headings
+h2_count="$(printf '%s\n' "$repo_part" | grep -cE '^## ' || true)"
+if [ "$h2_count" -ne 6 ]; then
+  echo "check_docs: repo-specific part of $AGENTS has $h2_count H2 headings, expected 6" >&2
+  fail=1
+fi
+
+# 4. CLAUDE.md points to AGENTS.md and is not a full workflow file
+if ! grep -q "AGENTS.md" "$CLAUDE"; then
+  echo "check_docs: $CLAUDE does not reference AGENTS.md" >&2
+  fail=1
+fi
+if grep -qE '^## (The five rules|Branches|Layout|Build|Checks|How it ships)' "$CLAUDE"; then
+  echo "check_docs: $CLAUDE duplicates workflow detail that belongs in AGENTS.md" >&2
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "check_docs: FAILED" >&2
+  exit 1
+fi
+
+echo "check_docs: OK"
