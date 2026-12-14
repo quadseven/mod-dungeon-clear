@@ -59,6 +59,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSmartRest.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatusPhaseDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonPathFollower.h"
 #include "Ai/Dungeon/DungeonClear/Util/NavmeshSnap.h"
@@ -390,43 +391,18 @@ std::string DcStatusPublisher::BuildStatusPayload(PlayerbotAI* botAI)
                     ? DungeonEventRegistry::Find(bot->GetMapId(), eventProg.eventId)
                     : nullptr;
 
+            DcStatusPhaseDecision::Inputs phaseIn;
+            phaseIn.phase = phase;
             if (runningEvent)
-            {
-                stateStr = "event";
-                detail = "Running event: " + runningEvent->name + ".";
-            }
-            else if (phase == "recovering")
-            {
-                stateStr = "recovering";
-                detail = "Stuck; replanning the route to " + bossName + ".";
-            }
-            else if (phase == "pursuing")
-            {
-                stateStr = "pursuing";
-                detail = "Closing in on " + bossName + ".";
-            }
-            else if (next.has_value() && (!routeReady || phase == "planning route"))
-            {
-                // A boss is selected but no route to it is cached yet: the tank
-                // is between picking the target and its first path build.
-                stateStr = "pathing";
-                detail = "Plotting a route to " + bossName + ".";
-            }
-            else if (phase == "swimming")
-            {
-                stateStr = "moving";
-                detail = next.has_value() ? ("Swimming toward " + bossName + ".") : "Swimming.";
-            }
-            else if (phase == "moving" || bot->isMoving())
-            {
-                stateStr = "moving";
-                detail = next.has_value() ? ("En route to " + bossName + ".") : "Advancing.";
-            }
-            else
-            {
-                stateStr = "idle";
-                detail = next.has_value() ? ("Holding near " + bossName + ".") : "Idle.";
-            }
+                phaseIn.runningEventName = runningEvent->name;
+            phaseIn.hasNextBoss = next.has_value();
+            phaseIn.bossName = bossName;
+            phaseIn.routeReady = routeReady;
+            phaseIn.isMoving = bot->isMoving();
+
+            DcStatusPhaseDecision::Status const status = DcStatusPhaseDecision::Classify(phaseIn);
+            stateStr = status.state;
+            detail = status.detail;
         }
     }
 

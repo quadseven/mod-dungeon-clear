@@ -31,6 +31,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorPolicy.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPanelEventDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPlayerbotCompat.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTanklessLead.h"
@@ -995,6 +996,14 @@ bool DcBossesAction::Execute(Event event)
         }
     }
 
+    std::vector<DcPanelEventDecision::PanelAnchor> panelEventAnchors;
+    panelEventAnchors.reserve(bosses.size());
+    for (DungeonBossInfo const& info : bosses)
+    {
+        panelEventAnchors.push_back(
+            {info.entry, BossOrderKey(info), info.kind == DungeonAnchorKind::Boss});
+    }
+
     // Off-path CONDITIONAL events (DungeonEventRegistry) are not in the boss list
     // — surface them too so the player can see a pending gate (e.g. "free the
     // prisoner") and `dc skip` past it if a bot can't drive it. Listed as a BOSS
@@ -1089,20 +1098,8 @@ bool DcBossesAction::Execute(Event event)
         // the first boss sorting after it is dead the raid is past it: report it
         // done. Off-path events (index 99) have no boss after them and keep their
         // latch status.
-        if (ev->repeatable && evStatus == "alive")
-        {
-            double const evIdx = std::stod(idxField);
-            DungeonBossInfo const* nextBoss = nullptr;
-            for (DungeonBossInfo const& info : bosses)
-            {
-                if (info.kind != DungeonAnchorKind::Boss || BossOrderKey(info) <= evIdx)
-                    continue;
-                if (!nextBoss || BossOrderKey(info) < BossOrderKey(*nextBoss))
-                    nextBoss = &info;
-            }
-            if (nextBoss && deadBossRows.count(nextBoss->entry))
-                evStatus = "dead";
-        }
+        evStatus = DcPanelEventDecision::ResolveRepeatableEventStatus(
+            ev->repeatable, evStatus, std::stod(idxField), panelEventAnchors, deadBossRows);
 
         std::ostringstream evMsg;
         evMsg << "BOSS\t" << latchKey << "\t" << idxField << "\t" << evName << "\t"

@@ -18,7 +18,9 @@
 #include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLyceumCloseUpDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPackLeashDecision.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPanelEventDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSfkSorcererGateDecision.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatusPhaseDecision.h"
 #include "DcSourceScan.h"
 
 namespace
@@ -2060,31 +2062,45 @@ TEST(DungeonEventConditional, ConditionalLatchKeyIsHighAndInjective)
 }
 
 // Repeatable conditional events never latch (they stay re-runnable after a wipe),
-// so DcBossesAction must report them "dead" once the first boss sorting after
-// them is dead rather than leaving them "alive" for the rest of the run.
+// so DcBossesAction must report them "dead" once the first real boss sorting
+// after them is dead rather than leaving them "alive" for the rest of the run.
 TEST(DungeonEventConditional, RepeatableEventsReportDeadOnceNextBossIsDead)
 {
-    std::string const src = DcSourceScan::StripComments(DcSourceScan::ReadFile(
-        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Action/DungeonClearChatActions.cpp"));
-    auto const begin = src.find("bool DcBossesAction::Execute(");
-    ASSERT_NE(begin, std::string::npos);
-    auto const end = src.find("bool DcGoAction::Execute(", begin);
-    ASSERT_NE(end, std::string::npos);
-    std::string const body = src.substr(begin, end - begin);
+    using DcPanelEventDecision::PanelAnchor;
+    using DcPanelEventDecision::ResolveRepeatableEventStatus;
 
-    auto const trackDead = body.find("deadBossRows.insert(info.entry)");
-    ASSERT_NE(trackDead, std::string::npos)
-        << "DcBossesAction::Execute must record bosses reported dead";
+    std::vector<PanelAnchor> const anchors = {
+        {12557u, 0u, true},   // Grethok (boss before the event)
+        {90001u, 1u, false},  // non-boss Travel/Objective anchor right after the event
+        {12435u, 2u, true},   // Razorgore (first real boss sorting after 0.5)
+        {13020u, 3u, true},   // Vaelastrasz (later boss)
+    };
 
-    auto const repCheck = body.find("if (ev->repeatable && evStatus == \"alive\")", trackDead);
-    ASSERT_NE(repCheck, std::string::npos)
-        << "DcBossesAction::Execute must check repeatable events still reading alive";
+    // Repeatable event + dead next boss -> "dead" (ignoring non-boss anchor at 1).
+    EXPECT_EQ(ResolveRepeatableEventStatus(/*repeatable*/ true, "alive", 0.5, anchors, {12435u}),
+              "dead");
 
-    std::string const repTail = body.substr(repCheck);
-    EXPECT_NE(repTail.find("deadBossRows.count(nextBoss->entry)"), std::string::npos)
-        << "repeatable event done check must consult deadBossRows for the next boss";
-    EXPECT_NE(repTail.find("evStatus = \"dead\""), std::string::npos)
-        << "repeatable event must flip to dead once the next boss is dead";
+    // Repeatable event + alive next boss (even if prior or later bosses are dead) -> "alive".
+    EXPECT_EQ(ResolveRepeatableEventStatus(/*repeatable*/ true, "alive", 0.5, anchors,
+                                           {12557u, 13020u}),
+              "alive");
+
+    // Non-boss anchor entries are ignored even if their entry is in deadBossEntries.
+    EXPECT_EQ(ResolveRepeatableEventStatus(/*repeatable*/ true, "alive", 0.5, anchors, {90001u}),
+              "alive");
+
+    // Off-path repeatable event (order key 99.0, no boss sorting after it) -> "alive".
+    EXPECT_EQ(ResolveRepeatableEventStatus(/*repeatable*/ true, "alive", 99.0, anchors,
+                                           {12557u, 12435u, 13020u}),
+              "alive");
+
+    // Non-repeatable event + dead next boss -> stays "alive" (must rely on its own latch).
+    EXPECT_EQ(ResolveRepeatableEventStatus(/*repeatable*/ false, "alive", 0.5, anchors, {12435u}),
+              "alive");
+
+    // Already-skipped repeatable event keeps its "skipped" status.
+    EXPECT_EQ(ResolveRepeatableEventStatus(/*repeatable*/ true, "skipped", 0.5, anchors, {12435u}),
+              "skipped");
 }
 
 // DcStatusPublisher::BuildStatusPayload must surface running conditional events
@@ -2092,27 +2108,103 @@ TEST(DungeonEventConditional, RepeatableEventsReportDeadOnceNextBossIsDead)
 // falling through to Idle.
 TEST(DungeonEventConditional, StatusPublisherReportsScriptedEventSwimAndPlanningRoute)
 {
-    std::string const src = DcSourceScan::StripComments(DcSourceScan::ReadFile(
-        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.cpp"));
-    auto const begin = src.find("std::string DcStatusPublisher::BuildStatusPayload(");
-    ASSERT_NE(begin, std::string::npos);
-    auto const end = src.find("void DcStatusPublisher::PushStatus(", begin);
-    ASSERT_NE(end, std::string::npos);
-    std::string const body = src.substr(begin, end - begin);
+    using DcStatusPhaseDecision::Classify;
+    using DcStatusPhaseDecision::Inputs;
+    using DcStatusPhaseDecision::Status;
 
-    EXPECT_NE(body.find("DcKey::ConditionalEventProgress"), std::string::npos)
-        << "status publisher must guard the event phase with ConditionalEventProgress";
-    EXPECT_NE(body.find("DungeonEventRegistry::Find(bot->GetMapId(), eventProg.eventId)"),
-              std::string::npos)
-        << "status publisher must look up the running conditional event by id";
-    EXPECT_NE(body.find("stateStr = \"event\""), std::string::npos);
-    EXPECT_NE(body.find("\"Running event: \""), std::string::npos);
+    // Active conditional event -> ("event", "Running event: ...").
+    {
+        Inputs in;
+        in.phase = "event";
+        in.runningEventName = "Destroy the eggs";
+        in.hasNextBoss = true;
+        in.bossName = "Razorgore the Untamed";
+        in.routeReady = true;
+        Status const st = Classify(in);
+        EXPECT_EQ(st.state, "event");
+        EXPECT_EQ(st.detail, "Running event: Destroy the eggs.");
+    }
 
-    EXPECT_NE(body.find("phase == \"planning route\""), std::string::npos)
-        << "status publisher must classify planning route as pathing";
-    EXPECT_NE(body.find("phase == \"swimming\""), std::string::npos)
-        << "status publisher must report swimming phase instead of idle";
-    EXPECT_NE(body.find("\"Swimming toward \""), std::string::npos);
+    // Stale phase == "event" with no running event does not emit "event".
+    {
+        Inputs in;
+        in.phase = "event";
+        in.runningEventName = "";
+        in.hasNextBoss = true;
+        in.bossName = "Razorgore the Untamed";
+        in.routeReady = true;
+        in.isMoving = false;
+        Status const st = Classify(in);
+        EXPECT_NE(st.state, "event");
+        EXPECT_EQ(st.state, "idle");
+        EXPECT_EQ(st.detail, "Holding near Razorgore the Untamed.");
+    }
+
+    // phase == "planning route" with routeReady == true -> ("pathing", ...).
+    {
+        Inputs in;
+        in.phase = "planning route";
+        in.hasNextBoss = true;
+        in.bossName = "Vaelastrasz the Corrupt";
+        in.routeReady = true;
+        Status const st = Classify(in);
+        EXPECT_EQ(st.state, "pathing");
+        EXPECT_EQ(st.detail, "Plotting a route to Vaelastrasz the Corrupt.");
+    }
+
+    // phase == "swimming" with next boss -> ("moving", "Swimming toward ...").
+    {
+        Inputs in;
+        in.phase = "swimming";
+        in.hasNextBoss = true;
+        in.bossName = "Lady Sarevess";
+        in.routeReady = true;
+        Status const st = Classify(in);
+        EXPECT_EQ(st.state, "moving");
+        EXPECT_EQ(st.detail, "Swimming toward Lady Sarevess.");
+    }
+
+    // phase == "swimming" without next boss -> ("moving", "Swimming.").
+    {
+        Inputs in;
+        in.phase = "swimming";
+        in.hasNextBoss = false;
+        Status const st = Classify(in);
+        EXPECT_EQ(st.state, "moving");
+        EXPECT_EQ(st.detail, "Swimming.");
+    }
+
+    // Baseline phases remain intact: recovering, pursuing, moving.
+    {
+        Inputs in;
+        in.phase = "recovering";
+        in.hasNextBoss = true;
+        in.bossName = "Broodlord Lashlayer";
+        in.routeReady = true;
+        Status const st = Classify(in);
+        EXPECT_EQ(st.state, "recovering");
+        EXPECT_EQ(st.detail, "Stuck; replanning the route to Broodlord Lashlayer.");
+    }
+    {
+        Inputs in;
+        in.phase = "pursuing";
+        in.hasNextBoss = true;
+        in.bossName = "Broodlord Lashlayer";
+        in.routeReady = true;
+        Status const st = Classify(in);
+        EXPECT_EQ(st.state, "pursuing");
+        EXPECT_EQ(st.detail, "Closing in on Broodlord Lashlayer.");
+    }
+    {
+        Inputs in;
+        in.phase = "moving";
+        in.hasNextBoss = true;
+        in.bossName = "Broodlord Lashlayer";
+        in.routeReady = true;
+        Status const st = Classify(in);
+        EXPECT_EQ(st.state, "moving");
+        EXPECT_EQ(st.detail, "En route to Broodlord Lashlayer.");
+    }
 }
 
 // Raid muster and wipe chat lines must contain a valid UTF-8 em dash (U+2014,
