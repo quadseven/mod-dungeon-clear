@@ -2059,6 +2059,86 @@ TEST(DungeonEventConditional, ConditionalLatchKeyIsHighAndInjective)
     EXPECT_GT(DungeonEventExecutor::ConditionalLatchKey(1), 1000000u);
 }
 
+// Repeatable conditional events never latch (they stay re-runnable after a wipe),
+// so DcBossesAction must report them "dead" once the first boss sorting after
+// them is dead rather than leaving them "alive" for the rest of the run.
+TEST(DungeonEventConditional, RepeatableEventsReportDeadOnceNextBossIsDead)
+{
+    std::string const src = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Action/DungeonClearChatActions.cpp"));
+    auto const begin = src.find("bool DcBossesAction::Execute(");
+    ASSERT_NE(begin, std::string::npos);
+    auto const end = src.find("bool DcGoAction::Execute(", begin);
+    ASSERT_NE(end, std::string::npos);
+    std::string const body = src.substr(begin, end - begin);
+
+    auto const trackDead = body.find("deadBossRows.insert(info.entry)");
+    ASSERT_NE(trackDead, std::string::npos)
+        << "DcBossesAction::Execute must record bosses reported dead";
+
+    auto const repCheck = body.find("if (ev->repeatable && evStatus == \"alive\")", trackDead);
+    ASSERT_NE(repCheck, std::string::npos)
+        << "DcBossesAction::Execute must check repeatable events still reading alive";
+
+    std::string const repTail = body.substr(repCheck);
+    EXPECT_NE(repTail.find("deadBossRows.count(nextBoss->entry)"), std::string::npos)
+        << "repeatable event done check must consult deadBossRows for the next boss";
+    EXPECT_NE(repTail.find("evStatus = \"dead\""), std::string::npos)
+        << "repeatable event must flip to dead once the next boss is dead";
+}
+
+// DcStatusPublisher::BuildStatusPayload must surface running conditional events
+// (guarded by ConditionalEventProgress), route planning, and swimming instead of
+// falling through to Idle.
+TEST(DungeonEventConditional, StatusPublisherReportsScriptedEventSwimAndPlanningRoute)
+{
+    std::string const src = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.cpp"));
+    auto const begin = src.find("std::string DcStatusPublisher::BuildStatusPayload(");
+    ASSERT_NE(begin, std::string::npos);
+    auto const end = src.find("void DcStatusPublisher::PushStatus(", begin);
+    ASSERT_NE(end, std::string::npos);
+    std::string const body = src.substr(begin, end - begin);
+
+    EXPECT_NE(body.find("DcKey::ConditionalEventProgress"), std::string::npos)
+        << "status publisher must guard the event phase with ConditionalEventProgress";
+    EXPECT_NE(body.find("DungeonEventRegistry::Find(bot->GetMapId(), eventProg.eventId)"),
+              std::string::npos)
+        << "status publisher must look up the running conditional event by id";
+    EXPECT_NE(body.find("stateStr = \"event\""), std::string::npos);
+    EXPECT_NE(body.find("\"Running event: \""), std::string::npos);
+
+    EXPECT_NE(body.find("phase == \"planning route\""), std::string::npos)
+        << "status publisher must classify planning route as pathing";
+    EXPECT_NE(body.find("phase == \"swimming\""), std::string::npos)
+        << "status publisher must report swimming phase instead of idle";
+    EXPECT_NE(body.find("\"Swimming toward \""), std::string::npos);
+}
+
+// Raid muster and wipe chat lines must contain a valid UTF-8 em dash (U+2014,
+// E2 80 94), never the double-encoded mojibake sequence (C3 A2 C2 80 C2 94).
+TEST(DungeonEventConditional, ChatMessagesHaveNoDoubleEncodedEmDashMojibake)
+{
+    static char const kMojibake[] = "\xC3\xA2\xC2\x80\xC2\x94";
+    static char const kUtf8EmDash[] = "\xE2\x80\x94";
+
+    std::string const muster = DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Util/DcRaidMuster.cpp");
+    ASSERT_FALSE(muster.empty());
+    EXPECT_EQ(muster.find(kMojibake), std::string::npos)
+        << "DcRaidMuster.cpp contains double-encoded UTF-8 em-dash mojibake";
+    EXPECT_NE(muster.find(std::string(" ") + kUtf8EmDash + " topping off before the pull."),
+              std::string::npos);
+
+    std::string const rez = DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.cpp");
+    ASSERT_FALSE(rez.empty());
+    EXPECT_EQ(rez.find(kMojibake), std::string::npos)
+        << "DcRezRecovery.cpp contains double-encoded UTF-8 em-dash mojibake";
+    EXPECT_NE(rez.find(std::string("The raid wiped ") + kUtf8EmDash + " regrouping at the entrance "),
+              std::string::npos);
+}
+
 // --- Milestone 3: room-aggro pre-clear -----------------------------------
 
 // The SM Cathedral (189) room-aggro pre-clear is a Conditional gate (condition 3)
