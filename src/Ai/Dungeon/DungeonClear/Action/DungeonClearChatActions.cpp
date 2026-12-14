@@ -31,6 +31,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorPolicy.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPanelEventDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPlayerbotCompat.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTanklessLead.h"
@@ -859,6 +860,10 @@ bool DcBossesAction::Execute(Event event)
                 panelRows.push_back(info);
     }
 
+    // Bosses this pass reports dead, so the event pass below can tell when the
+    // raid has moved past a repeatable event that never latches.
+    std::unordered_set<uint32> deadBossRows;
+
     for (DungeonBossInfo const& info : panelRows)
     {
         // Travel objectives (BossRosterRegistry) are not creatures and carry no
@@ -927,6 +932,8 @@ bool DcBossesAction::Execute(Event event)
             statusStr = "missing";
         else
             statusStr = "alive";  // exists in the instance, grid not yet loaded
+        if (statusStr == "dead")
+            deadBossRows.insert(info.entry);
 
         // Wing label for split maps (empty for single-wing dungeons). On a
         // whole-dungeon Maraudon run this is the only place the wing surfaces
@@ -989,6 +996,14 @@ bool DcBossesAction::Execute(Event event)
         }
     }
 
+    std::vector<DcPanelEventDecision::PanelAnchor> panelEventAnchors;
+    panelEventAnchors.reserve(bosses.size());
+    for (DungeonBossInfo const& info : bosses)
+    {
+        panelEventAnchors.push_back(
+            {info.entry, BossOrderKey(info), info.kind == DungeonAnchorKind::Boss});
+    }
+
     // Off-path CONDITIONAL events (DungeonEventRegistry) are not in the boss list
     // — surface them too so the player can see a pending gate (e.g. "free the
     // prisoner") and `dc skip` past it if a bot can't drive it. Listed as a BOSS
@@ -1038,7 +1053,7 @@ bool DcBossesAction::Execute(Event event)
         }
 
         uint32 const latchKey = DungeonEventExecutor::ConditionalLatchKey(ev->id);
-        std::string const evStatus =
+        std::string evStatus =
             cleared.count(latchKey) ? "dead"
             : skipped.count(latchKey) ? "skipped"
                                       : "alive";
@@ -1077,6 +1092,14 @@ bool DcBossesAction::Execute(Event event)
                     break;
                 }
         }
+
+        // A repeatable event is never latched (it has to stay re-runnable after a
+        // wipe), so on its own it would read "alive" for the rest of the run. Once
+        // the first boss sorting after it is dead the raid is past it: report it
+        // done. Off-path events (index 99) have no boss after them and keep their
+        // latch status.
+        evStatus = DcPanelEventDecision::ResolveRepeatableEventStatus(
+            ev->repeatable, evStatus, std::stod(idxField), panelEventAnchors, deadBossRows);
 
         std::ostringstream evMsg;
         evMsg << "BOSS\t" << latchKey << "\t" << idxField << "\t" << evName << "\t"

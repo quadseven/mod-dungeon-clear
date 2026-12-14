@@ -59,6 +59,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcCombatFlag.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRezRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSmartRest.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatusPhaseDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonEventExecutor.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonPathFollower.h"
 #include "Ai/Dungeon/DungeonClear/Util/NavmeshSnap.h"
@@ -379,33 +380,29 @@ std::string DcStatusPublisher::BuildStatusPayload(PlayerbotAI* botAI)
                 AI_VALUE(DcApproachState&, DcKey::ApproachState).longPathTargetEntry;
             bool const routeReady = next.has_value() && pathTarget == next->entry;
 
-            if (phase == "recovering")
-            {
-                stateStr = "recovering";
-                detail = "Stuck; replanning the route to " + bossName + ".";
-            }
-            else if (phase == "pursuing")
-            {
-                stateStr = "pursuing";
-                detail = "Closing in on " + bossName + ".";
-            }
-            else if (next.has_value() && !routeReady)
-            {
-                // A boss is selected but no route to it is cached yet: the tank
-                // is between picking the target and its first path build.
-                stateStr = "pathing";
-                detail = "Plotting a route to " + bossName + ".";
-            }
-            else if (phase == "moving" || bot->isMoving())
-            {
-                stateStr = "moving";
-                detail = next.has_value() ? ("En route to " + bossName + ".") : "Advancing.";
-            }
-            else
-            {
-                stateStr = "idle";
-                detail = next.has_value() ? ("Holding near " + bossName + ".") : "Idle.";
-            }
+            // The conditional-event rung tags its ticks "event" (orb run, transit,
+            // gossips, levers). Name the event, or the panel falls through to
+            // "Idle" while the tank is plainly busy. The progress record is the
+            // guard against a stale token: it is zeroed once the event finishes.
+            DungeonEventProgress const& eventProg =
+                context->GetValue<DungeonEventProgress&>(DcKey::ConditionalEventProgress)->Get();
+            DungeonEvent const* runningEvent =
+                (phase == "event" && eventProg.eventId)
+                    ? DungeonEventRegistry::Find(bot->GetMapId(), eventProg.eventId)
+                    : nullptr;
+
+            DcStatusPhaseDecision::Inputs phaseIn;
+            phaseIn.phase = phase;
+            if (runningEvent)
+                phaseIn.runningEventName = runningEvent->name;
+            phaseIn.hasNextBoss = next.has_value();
+            phaseIn.bossName = bossName;
+            phaseIn.routeReady = routeReady;
+            phaseIn.isMoving = bot->isMoving();
+
+            DcStatusPhaseDecision::Status const status = DcStatusPhaseDecision::Classify(phaseIn);
+            stateStr = status.state;
+            detail = status.detail;
         }
     }
 
