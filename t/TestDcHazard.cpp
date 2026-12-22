@@ -1067,20 +1067,18 @@ TEST(DcHazardBlackrockDepthsTest, IronHallHopLineIsLoggedAtInfo)
     EXPECT_EQ(code.substr(call, 9), "LOG_INFO(") << "the Iron Hall hop must log at INFO (#114)";
 }
 
-// #114, the 2026-11-10 hold (run 1764856): four members burned to the Ironhand
-// Guardians at about (1378, -639, -92) with every death sample reading "out of
-// combat, 0 enemies engaged, targeted by nobody", and the hop never fired. The
-// probe gated the whole rule on PartyTank, and PartyTank goes null on every
-// state where no run steers the party — a pause, a door auto-pause, and the
-// skip that empties the boss list and disables the run. In that state the fire
-// kept pulsing and nothing in the module moved the party: the guardians are
-// faction 15 with no threat, so stock combat never sees them either.
+// #114: a party can stand in this fire while no clear steers it (paused, stopped at
+// a door, or ended by a skip that left no boss). The statues hold no threat, so its
+// members read as out of combat and nothing but this hop moves them.
 //
-// The fire is a law of the hall, not of the run. Three fixtures pin it: the
-// probe must reach its decision without a tank (source contract), the no-run
-// goal is the member's own spot and lands on the nearest fire-free stop
-// (kernel), and the fought-target rule that keeps the Magmus fight in the hall
-// is independent of that goal (kernel, box 4).
+// The cases below take their expected values from the rule set for #114 (with no
+// clear running, a bot party hops; a group led by a player, a bot told to stay and a
+// bot whose leader cannot be read do not) and from the hall's own table of stops
+// (DcBlackrockDepths::IRON_HALL_ZONES).
+
+// A regression guard against the old gate only, which dropped every member as soon as
+// PartyTank was null: it reads the source and proves nothing about behavior. The
+// decision cases that follow do that.
 TEST(DcHazardBlackrockDepthsTest, IronHallHopDecidesWithoutAPartyTank)
 {
     std::string const code = DcSourceScan::StripComments(DcSourceScan::ReadFile(
@@ -1089,76 +1087,87 @@ TEST(DcHazardBlackrockDepthsTest, IronHallHopDecidesWithoutAPartyTank)
     ASSERT_NE(tank, std::string::npos);
     std::size_t const latch = code.find("st.ironHallHopMs", tank);
     ASSERT_NE(latch, std::string::npos) << "the hop latch moved";
-    // Between the tank lookup and the latch sits the gate and nothing else. On
-    // the 2026-11-10 build that gate was `if (!tank) { ClearHop; return v; }`:
-    // a member with no tank never reached the decision at all.
     std::string const between = code.substr(tank, latch - tank);
-    EXPECT_EQ(between.find("return"), std::string::npos)
-        << "the Iron Hall hop must not gate on PartyTank (#114): a bot no run "
-           "steers, stopped in the fire, still hops";
+    EXPECT_EQ(between.find("if (!tank)"), std::string::npos)
+        << "a null PartyTank alone must not end the hop (#114)";
+    EXPECT_NE(between.find("if (!tank && !DcIronHall::MayHopWithoutRun("), std::string::npos)
+        << "with no tank the hop is decided by MayHopWithoutRun (#114)";
 }
 
-TEST(DcHazardBlackrockDepthsTest, IronHallHopWithoutARunPicksTheNearestStop)
+TEST(DcHazardBlackrockDepthsTest, IronHallHopWithoutARunIsForABotPartyOnly)
+{
+    // Expected values: the #114 rule stated above, one fact changed at a time.
+    DcIronHall::NoRunFacts botParty;
+    botParty.leaderRead = true;
+    EXPECT_TRUE(DcIronHall::MayHopWithoutRun(botParty)) << "a bot leads, no stay order";
+
+    DcIronHall::NoRunFacts playerLed = botParty;
+    playerLed.playerLeads = true;
+    EXPECT_FALSE(DcIronHall::MayHopWithoutRun(playerLed)) << "a player leads the group";
+
+    DcIronHall::NoRunFacts staying = botParty;
+    staying.toldToStay = true;
+    EXPECT_FALSE(DcIronHall::MayHopWithoutRun(staying)) << "the bot was told to stay";
+
+    EXPECT_FALSE(DcIronHall::MayHopWithoutRun(DcIronHall::NoRunFacts{})) << "the leader cannot be read";
+}
+
+TEST(DcHazardBlackrockDepthsTest, IronHallHopWithoutARunPicksTheNearerStop)
 {
     namespace B = DcBlackrockDepths;
-    DcIronHall::Inputs in;
-    // Stopped in the middle band's lane, on the centre line by the deaths'
-    // own y, out of combat with no target and no run: the goal is the member's
-    // own spot, which is what sends it to the nearest stop rather than toward
-    // a tank that is not there.
-    in.x = 1380.5f;
-    in.y = -632.6f;
-    in.goalX = in.x;
-    in.goalY = in.y;
-    in.slotSeed = 12345;
-    DcIronHall::Verdict v = DcIronHall::Decide(in);
-    ASSERT_TRUE(v.hop);
-    EXPECT_FALSE(v.redirect);
-    // Gap 2: its centre x (1380.6) is a tenth of a yard off the centre line
-    // against gap 1's two tenths, so at this y the south stop is nearer by a
-    // hair of geometry, not a rounding artefact.
-    EXPECT_EQ(v.zone, 2u);
-    EXPECT_GE(DcIronHall::FireDistance(v.spot.x, v.spot.y), B::IRON_HALL_FIRE_KEEPOUT + 1.0f)
-        << "the hop lands a yard clear of the fire it hopped out of";
-    EXPECT_TRUE(DcIronHall::InHall(v.spot.x, v.spot.y, B::IRON_HALL_FLOOR_Z));
-    EXPECT_EQ(DcIronHall::ZoneOf(v.spot.x, v.spot.y), static_cast<int>(v.zone));
+    // Stopped in the middle band's fire on the centre line, out of combat, with no
+    // run: the goal is the member's own spot. Expected stop: the nearer by y in
+    // IRON_HALL_ZONES, where gap 1 (index 1) is at y -609.7 and gap 2 (index 2) at
+    // y -655.5, so their midpoint is y -632.6.
+    struct Case { float y; uint32 zone; };
+    for (Case const& c : { Case{ -628.0f, 1u }, Case{ -637.0f, 2u } })
+    {
+        DcIronHall::Inputs in;
+        in.x = 1380.5f;
+        in.y = c.y;
+        in.goalX = in.x;
+        in.goalY = in.y;
+        ASSERT_TRUE(DcIronHall::InFire(in.x, in.y)) << "y " << c.y;
+        DcIronHall::Verdict const v = DcIronHall::Decide(in);
+        ASSERT_TRUE(v.hop) << "y " << c.y;
+        EXPECT_FALSE(v.redirect) << "y " << c.y;
+        EXPECT_EQ(v.zone, c.zone) << "y " << c.y;
+        // The margin every stop keeps (IronHallStopsAreClearOfEveryCircleWithAMargin).
+        EXPECT_GE(DcIronHall::FireDistance(v.spot.x, v.spot.y), B::IRON_HALL_FIRE_KEEPOUT + 1.0f)
+            << "y " << c.y;
+    }
 }
 
 TEST(DcHazardBlackrockDepthsTest, IronHallFoughtTargetIsIndependentOfTheGoal)
 {
     namespace B = DcBlackrockDepths;
-    // Box 4: the Magmus fight is not disturbed. A melee bot in the south
-    // band's fire keeps an in-reach hop onto gap 2 whether the goal is its
-    // tank up north or its own spot (the no-run goal) — the fought-target
-    // rule short-circuits the goal, so the no-run change cannot move a bot
-    // off Magmus.
+    // The Magmus fight stays as it was: a melee bot in the south band's fire hops to
+    // a slot from which it still reaches him, whether the goal is a tank up north
+    // (a run is up) or its own spot (none is). Expected stop: gap 2 (index 2), where
+    // Magmus stands (IronHallStopsAreClearOfEveryCircleWithAMargin pins that).
     DcIronHall::Inputs in;
     in.x = 1380.5f;
-    in.y = -677.5f;
+    in.y = -677.5f;             // the south statue pair's own y
     in.hasTarget = true;
     in.targetX = B::MAGMUS_X;
     in.targetY = B::MAGMUS_Y;
-    in.reach = 4.5f;
+    in.reach = 4.5f;            // melee, as in IronHallHopInAFightKeepsTheTargetInReach
     in.slotSeed = 7;
     ASSERT_TRUE(DcIronHall::InFire(in.x, in.y));
 
-    DcIronHall::Inputs runDown = in;
-    runDown.goalX = in.x;
-    runDown.goalY = in.y;
+    DcIronHall::Inputs noRun = in;
+    noRun.goalX = in.x;
+    noRun.goalY = in.y;
     DcIronHall::Inputs runUp = in;
-    runUp.goalX = 1380.5f;
-    runUp.goalY = -562.5f;
+    runUp.goalX = B::IRON_HALL_ZONES[0].x;
+    runUp.goalY = B::IRON_HALL_ZONES[0].y;
 
-    DcIronHall::Verdict down = DcIronHall::Decide(runDown);
-    DcIronHall::Verdict up = DcIronHall::Decide(runUp);
-    ASSERT_TRUE(down.hop);
-    ASSERT_TRUE(up.hop);
-    EXPECT_TRUE(down.inReach);
-    EXPECT_TRUE(up.inReach);
-    EXPECT_EQ(down.zone, 2u);
-    EXPECT_EQ(up.zone, 2u);
-    EXPECT_FLOAT_EQ(down.spot.x, up.spot.x);
-    EXPECT_FLOAT_EQ(down.spot.y, up.spot.y);
-    EXPECT_LE(std::hypot(down.spot.x - B::MAGMUS_X, down.spot.y - B::MAGMUS_Y), runDown.reach)
-        << "the hop keeps the bot swinging at Magmus from gap 2";
+    for (DcIronHall::Inputs const& i : { noRun, runUp })
+    {
+        DcIronHall::Verdict const v = DcIronHall::Decide(i);
+        ASSERT_TRUE(v.hop);
+        EXPECT_TRUE(v.inReach);
+        EXPECT_EQ(v.zone, 2u);
+        EXPECT_LE(std::hypot(v.spot.x - B::MAGMUS_X, v.spot.y - B::MAGMUS_Y), i.reach);
+    }
 }

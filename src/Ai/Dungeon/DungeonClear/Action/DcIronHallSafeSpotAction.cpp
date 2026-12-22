@@ -8,7 +8,9 @@
 #include <cstdint>
 
 #include "Creature.h"
+#include "Group.h"
 #include "MoveSpline.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
@@ -72,6 +74,26 @@ namespace
         st.ironHallStillMs = 0;
     }
 
+    // The live half of DcIronHall::MayHopWithoutRun: who leads this bot's group,
+    // and whether the bot was told to stay.
+    DcIronHall::NoRunFacts ReadNoRunFacts(Player* bot, PlayerbotAI* botAI)
+    {
+        DcIronHall::NoRunFacts facts;
+        if (Group* group = bot->GetGroup())
+            if (Player* leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID()))
+            {
+                facts.leaderRead = true;
+                // IsRealPlayer, NOT IsHumanControlled: the bot that leads a bot
+                // party can be its own master, which is what IsSelfBot tests, and
+                // that party is the one this rule is for.
+                facts.playerLeads = DcPlayerbotCompat::IsRealPlayer(leader);
+            }
+        // "stay" is a strategy per engine; a stay order in either one counts.
+        facts.toldToStay = botAI->HasStrategy("stay", BOT_STATE_COMBAT) ||
+                           botAI->HasStrategy("stay", BOT_STATE_NON_COMBAT);
+        return facts;
+    }
+
     // Resolves the rung and STORES THE LATCH, so the trigger and the action agree
     // about where the bot is going (the HoR stay-ahead's rule).
     HopView Probe(Player* bot, PlayerbotAI* botAI)
@@ -87,17 +109,19 @@ namespace
             return v;
         }
 
-        // THE FIRE RULE IS A LAW OF THE HALL, NOT OF THE RUN (#114). This used to
-        // gate the whole rule on PartyTank ("members of a running clear only; a
-        // paused or finished run hands the bot back to its player"), and PartyTank
-        // goes null on every state where no run steers the party — a pause, a door
-        // auto-pause, the skip that empties the boss list and disables the run. On
-        // the 2026-11-10 hold (run 1764856) that gate stood between four burning
-        // members and the decision: the guardians are faction 15 with no threat, so
-        // the party read as out of combat, stock combat never saw the fire, and
-        // nothing else in the module moved them. The gate is gone; what the run
-        // owns is only the GOAL below.
+        // A null tank means no run steers the party: a pause, a stop at a door, a
+        // skip that left no boss and ended the run, or no run at all. The fire
+        // still burns then, and nothing else moves a bot out of it: the statues
+        // hold no threat, so the bot reads as out of combat (#114). So a bot party
+        // hops without a run too, but a group a player leads and a bot told to
+        // stay are left where they are (DcIronHall::MayHopWithoutRun). Tested
+        // before the latch, so such an order also ends a hop in flight.
         Player* tank = botAI->GetAiObjectContext()->GetValue<Player*>(DcKey::PartyTank)->Get();
+        if (!tank && !DcIronHall::MayHopWithoutRun(ReadNoRunFacts(bot, botAI)))
+        {
+            ClearHop(st);
+            return v;
+        }
 
         // A hop in flight keeps the tick until it lands.
         if (st.ironHallHopMs)
@@ -147,9 +171,8 @@ namespace
         }
         else
         {
-            // No run steering (#114): the goal is the member's own spot, which
-            // sends ZoneToward to the nearest stop. The fire rule still applies;
-            // only the way on is a run decision.
+            // No run steers the party (#114), so there is no way on: the goal is
+            // the member's own spot, which sends ZoneToward to the nearer stop.
             in.goalX = in.x;
             in.goalY = in.y;
         }
