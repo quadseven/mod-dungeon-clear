@@ -35,6 +35,13 @@
 //     owns it.
 //   * In the fire and STOPPED (or about to be): hop.
 //
+// While a run steers the party the rule holds for every member. With no run
+// steering it (paused, stopped at a door, ended by a skip) the fire still burns,
+// so it holds for a bot party too, but never for a group a player leads or a bot
+// told to stay: see MayHopWithoutRun (#114). The run also owns the GOAL: the tank
+// for a follower, the way on for the leader. Without one the goal is the member's
+// own spot, so out of a fight the hop lands on the nearer stop.
+//
 // Which slot:
 //   1. In a fight, the nearest slot from which it can still hit its target —
 //      Magmus stands in gap 2, so melee and casters both keep swinging from it.
@@ -116,6 +123,22 @@ namespace DcIronHall
         float const dn = std::hypot(B::IRON_HALL_ZONES[north].x - goalX, B::IRON_HALL_ZONES[north].y - goalY);
         float const ds = std::hypot(B::IRON_HALL_ZONES[south].x - goalX, B::IRON_HALL_ZONES[south].y - goalY);
         return static_cast<uint32>(dn <= ds ? north : south);
+    }
+
+    // What the hop has to know about a member when no run steers its party.
+    struct NoRunFacts
+    {
+        bool leaderRead = false;    // the group's leader could be resolved
+        bool playerLeads = false;   // ...and is a player, not a bot
+        bool toldToStay = false;    // the member carries the "stay" strategy
+    };
+
+    // With no run up the hop is only for a bot party. A player who leads the group
+    // decides where it stands, a stay order is obeyed, and a member whose leader
+    // cannot be read (no group, or the leader is offline) is left alone.
+    inline bool MayHopWithoutRun(NoRunFacts const& facts)
+    {
+        return facts.leaderRead && !facts.playerLeads && !facts.toldToStay;
     }
 
     struct Inputs

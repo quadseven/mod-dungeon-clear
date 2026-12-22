@@ -663,11 +663,13 @@ public:
     bool IsActive() override;
 };
 
-// BLACKROCK DEPTHS' IRON HALL ONLY: active for a member of a running clear that
-// is standing still in an Ironhand Guardian's fire (or whose spline ends in it),
-// and for as long as the hop to a fire-free stop is in flight. See DcIronHall
-// (Util/DcIronHallDecision.h). Free on every other map — the first test is an
-// integer compare on the map id.
+// BLACKROCK DEPTHS' IRON HALL ONLY: active for a bot that is standing still in an
+// Ironhand Guardian's fire (or whose spline ends in it), and for as long as the hop
+// to a fire-free stop is in flight. Any member of a running clear qualifies. With
+// no clear running, only a bot whose group is led by a bot and that was not told to
+// stay does; a group a player leads, and a bot whose leader cannot be read, are left
+// alone. See DcIronHall (Util/DcIronHallDecision.h). Free on every other map — the
+// first test is an integer compare on the map id.
 class DungeonClearIronHallSafeSpotTrigger : public Trigger
 {
 public:
