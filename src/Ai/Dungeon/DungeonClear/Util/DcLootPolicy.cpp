@@ -315,12 +315,19 @@ bool DcLootPolicy::CorpseHasTakeableLoot(Player* bot, Creature* creature, uint32
 
     Loot const& loot = creature->loot;
 
-    // Bags full -> only money is takeable (it needs no slot). Managed bots
-    // auto-sell so this is rare, but it's a genuine un-finishable case the camp
-    // timeout used to absorb. "bag space" is percent USED; 100 == no free slot.
+    // Bags full -> only money is takeable (it needs no slot), and a corpse whose
+    // opening starts a group roll is still worth the stop. "bag space" is
+    // percent USED; 100 == no free slot.
     PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
     bool const bagsFull =
         botAI && botAI->GetAiObjectContext()->GetValue<uint8>(DcKey::Stock::BagSpace)->Get() >= 100;
+
+    // What the core reads to start the rolls (Player::SendLoot): a corpse nobody
+    // has opened, and the loot method of the group that owns it.
+    bool const corpseOpened = loot.loot_type != LOOT_NONE;
+    Group const* const owners = creature->GetLootRecipientGroup();
+    bool const partyRolls = owners && (owners->GetLootMethod() == GROUP_LOOT ||
+                                       owners->GetLootMethod() == NEED_BEFORE_GREED);
 
     for (LootItem const& item : loot.items)
     {
@@ -364,7 +371,9 @@ bool DcLootPolicy::CorpseHasTakeableLoot(Player* bot, Creature* creature, uint32
             continue;
 
         // A keyring item (the Crescent Key) still fits when the bags are full.
-        if (DcCompletionLoot::FullBagsRefuse(bagsFull, proto->BagFamily))
+        // Nor does opening the corpse to start the roll need a slot.
+        if (DcCompletionLoot::FullBagsRefuse(bagsFull, proto->BagFamily) &&
+            !DcCompletionLoot::OpeningStartsARoll(corpseOpened, partyRolls, item.is_underthreshold))
             continue;  // would take it, but nowhere to put it
 
         return true;  // at least one item worth a stop

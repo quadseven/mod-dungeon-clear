@@ -114,7 +114,8 @@ public:
     //   - un-finishable: every unlooted item is locked in a group-loot roll the
     //     bot has not won (won items are auto-delivered, never re-looted),
     //     reserved for another looter, disallowed for the bot, or the bags are
-    //     full — and there is no claimable gold.
+    //     full — and there is no claimable gold. Full bags do not count against
+    //     a corpse whose first opening starts a group roll (OpeningStartsARoll).
     //   - below policy: no unlooted item meets DungeonClear.LootMinQuality (an
     //     ITEM_QUALITY_* floor). Quest / quest-starter items always qualify.
     //     A floor above 0 also stops gold alone from earning a detour, so the

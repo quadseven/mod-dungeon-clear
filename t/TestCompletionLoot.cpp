@@ -102,3 +102,20 @@ TEST(DcCompletionLoot, FullBagsDoNotRuleOutAKeyringItem)
     EXPECT_FALSE(DcCompletionLoot::FullBagsRefuse(false, 0));
     EXPECT_FALSE(DcCompletionLoot::FullBagsRefuse(false, 0x100));
 }
+
+// #201: a group roll starts when a corpse is opened for the first
+// time and at no other moment. A party whose bags were all full walked past a
+// boss that carries no gold, and his rare piece was never rolled for.
+TEST(DcCompletionLoot, FullBagsStillOpenACorpseThatStartsARoll)
+{
+    EXPECT_TRUE(DcCompletionLoot::OpeningStartsARoll(false, true, false));
+}
+
+// Once open, the corpse has nothing for a member without room: a won piece it
+// could not store lies there under its own name, and must not call it back.
+TEST(DcCompletionLoot, FullBagsDoNotReturnToAnOpenedCorpse)
+{
+    EXPECT_FALSE(DcCompletionLoot::OpeningStartsARoll(true, true, false));
+    EXPECT_FALSE(DcCompletionLoot::OpeningStartsARoll(false, false, false));  // no rolls: master loot, no party
+    EXPECT_FALSE(DcCompletionLoot::OpeningStartsARoll(false, true, true));    // below the roll threshold
+}

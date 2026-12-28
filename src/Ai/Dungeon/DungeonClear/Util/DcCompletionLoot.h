@@ -33,6 +33,18 @@ namespace DcCompletionLoot
         return bagsFull && (bagFamily & BAG_FAMILY_KEYS) == 0;
     }
 
+    // Does opening this corpse start a group roll on this item? The core rolls
+    // for the pieces at or above the party's threshold when the corpse is
+    // opened for the first time, and at no other moment. Whoever opens it needs
+    // no room: the roll picks the winner. #201: a party with full
+    // bags passed by every boss without gold, and nobody rolled for his piece.
+    // An opened corpse is over for a member without room, also when a piece it
+    // won and could not store still lies there under its name.
+    constexpr bool OpeningStartsARoll(bool corpseOpened, bool partyRolls, bool underThreshold)
+    {
+        return !corpseOpened && partyRolls && !underThreshold;
+    }
+
     constexpr float MAX_APPROACH_YARDS = 40.0f;
     constexpr std::uint32_t BUDGET_MS = 15000;
 
