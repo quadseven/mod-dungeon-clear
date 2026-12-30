@@ -39,8 +39,13 @@ def raw_get(app, path, client=("192.168.1.50", 51000)):
     be exercised.
     """
     out = []
+    sent = False
 
     async def receive():
+        nonlocal sent
+        if sent:
+            await asyncio.Event().wait()
+        sent = True
         return {"type": "http.request", "body": b"", "more_body": False}
 
     async def send(message):
