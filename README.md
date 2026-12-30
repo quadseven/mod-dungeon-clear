@@ -116,7 +116,7 @@ what is tested. `t/run_tests.sh` is a local shortcut for the same build and
 run with a wider filter. The navmesh suites skip themselves when no map data
 is present; CI restores an optional private slice into `t/fixtures/mapdata`.
 
-A pull request that touches `testdeck/` also runs the Test Deck suite
+Every pull request also runs the Test Deck suite
 (`.github/workflows/testdeck.yml`). From `testdeck/`:
 
 ```sh
@@ -164,8 +164,8 @@ Open work is tracked in the goal issue
 Changes land through a pull request against the default branch,
 `quadseven/prod`. A merge needs the review bot's `Grug - Chief` and
 `Grug - Elder` checks to pass on the pull request's head commit; the
-`tests.yml` lints and gtest suite, and `testdeck.yml` for `testdeck/`
-changes, run on every pull request too. Read
+`tests.yml` lints and gtest suite, and the `testdeck.yml` suite, run on
+every pull request too. Read
 [AGENTS.md](https://github.com/quadseven/infra-public/blob/main/templates/public-repo/AGENTS.md),
 the rules for every public quadseven repository, first: this repository is
 public.
