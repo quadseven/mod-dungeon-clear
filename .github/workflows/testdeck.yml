@@ -18,10 +18,9 @@ on:
     paths:
       - 'testdeck/**'
       - '.github/workflows/testdeck.yml'
+  # Every pull request, with no path filter: the dist check is to be a required
+  # one, and a required check that never starts holds the pull request for good.
   pull_request:
-    paths:
-      - 'testdeck/**'
-      - '.github/workflows/testdeck.yml'
   workflow_dispatch:
 
 concurrency:
@@ -34,7 +33,8 @@ defaults:
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: that is 26.04 now, and setup-python has no 3.9 for it.
+    runs-on: ubuntu-24.04
     name: backend (py${{ matrix.python }})
     timeout-minutes: 15
     strategy:
@@ -88,7 +88,7 @@ jobs:
           PY
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     name: frontend (dist freshness)
     timeout-minutes: 15
 
