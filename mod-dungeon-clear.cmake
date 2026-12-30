@@ -138,6 +138,7 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestGundrak.cpp"
             "${MOD_PATH}/t/TestBlackwingLair.cpp"
             "${MOD_PATH}/t/TestStratTrapAlley.cpp"
+            "${MOD_PATH}/t/TestClassicRaids.cpp"
             "${MOD_PATH}/t/TestDungeonEvent.cpp"
             "${MOD_PATH}/t/TestDefiasGunpowder.cpp"
             "${MOD_PATH}/t/TestGrantLedger.cpp"
