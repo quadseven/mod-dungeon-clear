@@ -18,10 +18,9 @@ on:
     paths:
       - 'testdeck/**'
       - '.github/workflows/testdeck.yml'
+  # Every pull request, with no path filter: the dist check is to be a required
+  # one, and a required check that never starts holds the pull request for good.
   pull_request:
-    paths:
-      - 'testdeck/**'
-      - '.github/workflows/testdeck.yml'
   workflow_dispatch:
 
 concurrency:
@@ -89,7 +88,7 @@ jobs:
           PY
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     name: frontend (dist freshness)
     timeout-minutes: 15
 
