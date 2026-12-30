@@ -34,7 +34,8 @@ defaults:
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: that is 26.04 now, and setup-python has no 3.9 for it.
+    runs-on: ubuntu-24.04
     name: backend (py${{ matrix.python }})
     timeout-minutes: 15
     strategy:
