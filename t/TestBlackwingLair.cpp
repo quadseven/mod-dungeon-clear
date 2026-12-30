@@ -103,6 +103,21 @@ TEST(DungeonEventBlackwingLairTest, RazorgoreEventIsAnEncounterActiveCombatDrive
         << "hook " << HOOK_RAZORGORE_ORB << " (DriveRazorgoreOrb) must be registered";
 }
 
+TEST(DungeonEventBlackwingLairTest, RazorgoreEventSortsAfterGrethokNotBeforeRazorgore)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(MAP_ID, EVENT_RAZORGORE_ORB);
+    ASSERT_NE(ev, nullptr) << "Blackwing Lair (469) event 1 (Razorgore orb) is missing";
+
+    // Display-only positioning: list the orb-and-egg row between Grethok and
+    // Razorgore rather than at the bottom with off-path events. Deliberately NOT
+    // PanelBeforeBoss(NPC_RAZORGORE), because panelGatesBossEntry also stands the
+    // pull pipeline down near that boss — on a Repeatable (never-latched) event
+    // that would be a permanent pull hold.
+    EXPECT_EQ(ev->panelSortAfterBossEntry, NPC_GRETHOK_THE_CONTROLLER);
+    EXPECT_EQ(ev->panelGatesBossEntry, 0u)
+        << "PanelBeforeBoss on a Repeatable event permanently suppresses pulls at that boss";
+}
+
 TEST(DungeonEventBlackwingLairTest, AuthoredIdsMatchTheWorldData)
 {
     // Verified against the live world DB and Spell.dbc; a typo here is invisible
