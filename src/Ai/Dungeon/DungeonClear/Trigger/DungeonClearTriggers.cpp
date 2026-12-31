@@ -50,6 +50,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcBreathProvision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStrandedRecovery.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSmartRest.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcSmartRestDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
 #include "Ai/Dungeon/DungeonClear/Action/BetterLootRollAction.h"
@@ -939,9 +940,12 @@ namespace
         // Smart Rest: the rest target is not a per-key setting but the party
         // latch — while latched EVERYONE rests to full (target 100), released
         // the trigger goes inert (target 0; between-rests suppression is the
-        // multiplier's job, so nothing fires against a 0-multiplier).
+        // multiplier's job, so nothing fires against a 0-multiplier). A raid that
+        // holds a pack over its bound still rests up to the bars of that hold.
+        bool const isMana = std::strcmp(key, "RestManaPct") == 0;
         if (DcSettings::GetBool(bot, "SmartRest"))
-            return DcSmartRest::IsLatched(tank) ? 100 : 0;
+            return DcSmartRestDecision::RestTargetPct(
+                DcSmartRest::IsLatched(tank), DcPartyState::RaidSizeHoldBar(bot, tank, isMana));
 
         uint32 const configured = DcSettings::GetUInt(bot, key);
 
@@ -961,23 +965,14 @@ namespace
             if (tankPull.scriptedMusterSince != 0)
                 return std::max<uint32>(
                     configured,
-                    static_cast<uint32>(std::strcmp(key, "RestManaPct") == 0
-                                            ? DC_SCRIPTED_PULL_MUSTER_MP
-                                            : DC_SCRIPTED_PULL_MUSTER_HP));
-            // The same rule for a raid that holds a pack over its bound: the bound asks
-            // for more mana than the ordinary target, so the drinking names its number.
-            if (DcPartyState::RaidSizeHold(bot, tankAI->GetAiObjectContext()))
-            {
-                DcRestFloorDecision::Role const role = DcPartyState::RoleOf(bot);
-                return std::max<uint32>(
-                    configured, static_cast<uint32>(
-                                    std::strcmp(key, "RestManaPct") == 0
-                                        ? DcRestFloorDecision::RaidSizeHoldMana(role)
-                                        : DcRestFloorDecision::RaidSizeHoldHp(role)));
-            }
+                    static_cast<uint32>(isMana ? DC_SCRIPTED_PULL_MUSTER_MP
+                                               : DC_SCRIPTED_PULL_MUSTER_HP));
         }
 
-        return configured;
+        // The same rule for a raid that holds a pack over its bound: the bound asks
+        // for more mana than the ordinary target, so the drinking names its number.
+        return std::max<uint32>(
+            configured, static_cast<uint32>(DcPartyState::RaidSizeHoldBar(bot, tank, isMana)));
     }
 }
 

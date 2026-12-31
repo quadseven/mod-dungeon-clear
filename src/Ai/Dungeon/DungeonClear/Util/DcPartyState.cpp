@@ -566,6 +566,16 @@ bool DcPartyState::RaidSizeHold(Player* bot, AiObjectContext* context)
            context->GetValue<DcPullContext&>(DcKey::PullContext)->Get().decision ==
                DcPullDecisionCode::OversizeHold;
 }
+float DcPartyState::RaidSizeHoldBar(Player* member, Player* leader, bool mana)
+{
+    PlayerbotAI* leaderAI = leader ? GET_PLAYERBOT_AI(leader) : nullptr;
+    if (!member || !leaderAI || !RaidSizeHold(member, leaderAI->GetAiObjectContext()))
+        return 0.0f;
+    DcRestFloorDecision::Role const role = RoleOf(member);
+    if (!mana)
+        return DcRestFloorDecision::RaidSizeHoldHp(role);
+    return GatesOnMana(member) ? DcRestFloorDecision::RaidSizeHoldMana(role) : 0.0f;
+}
 DcPartyState::RestGate DcPartyState::GetRestGate(Player* bot, AiObjectContext* context)
 {
     RestGate gate;  // 0/0 — spread-only readiness
