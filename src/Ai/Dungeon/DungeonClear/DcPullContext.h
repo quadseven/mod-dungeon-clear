@@ -10,6 +10,7 @@
 
 #include "ObjectGuid.h"
 #include "Position.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcCampLeashDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLabTap.h"
 
 // Advanced-pull (LOS pull-to-camp) sub-phase. The leader's private control state
@@ -147,6 +148,13 @@ struct DcPullContext
                                                  // and woke Moroes
                                                  // (tr-20260927-210901-8). See
                                                  // AnchoredCampFight.
+    DcCampLeash::State campLeash;                // the TANK's camp leash in an
+                                                 // ordinary camp fight (see
+                                                 // DcCampLeashDecision.h). Armed only
+                                                 // by the arrival at camp, dropped by
+                                                 // every phase change. Holds no
+                                                 // follower, so AnchoredCampFight
+                                                 // does not read it.
     float       scriptedReturnBest = 0.0f;       // closest the tank has been to the
                                                  // camp on the CURRENT scripted
                                                  // drag-back. A ratchet: the drag
@@ -524,6 +532,8 @@ struct DcPullContext
         phase = DcPullPhase::Engage;
         phaseSince = nowMs;
         tagTarget = ObjectGuid::Empty;
+        // Engage is entered by aborts too, far from any camp. The arrival arms it anew.
+        campLeash = DcCampLeash::State{};
         // Per-PULL for the same reason tagTarget is: the next pull of this stage — a
         // re-pull after a fizzle, or the next stage of the plan — has to walk to a
         // stand spot again, and a latch left standing would skip that walk entirely
@@ -550,6 +560,7 @@ struct DcPullContext
         // the graceful release delay (a safety release is always immediate).
         if (phase == DcPullPhase::Idle || phase == DcPullPhase::Engage)
             partyReleased = false;
+        campLeash = DcCampLeash::State{};
         DcLabTap::Phase(this, static_cast<uint32>(phase), static_cast<uint32>(p), nowMs);
         phase = p;
         phaseSince = nowMs;

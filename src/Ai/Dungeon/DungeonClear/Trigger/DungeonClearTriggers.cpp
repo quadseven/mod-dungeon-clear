@@ -1292,8 +1292,11 @@ bool DungeonClearPullManeuverTrigger::IsActive()
     // position, so this costs the rotation nothing while nothing is wrong. A boxed
     // room-clear pull (roomCampFight) is held the same way: Moroes' Guests are
     // tagged at range and hold at range, and chasing them walks toward the dais.
+    // An ordinary camp fight comes in while the tank's own leash is armed
+    // (DcCampLeashDecision.h).
     if (phase == static_cast<uint32>(DcPullPhase::Engage))
-        return AI_VALUE(DcPullContext&, DcKey::PullContext).AnchoredCampFight();
+        return AI_VALUE(DcPullContext&, DcKey::PullContext).AnchoredCampFight() ||
+               AI_VALUE(DcPullContext&, DcKey::PullContext).campLeash.armed;
 
     return phase == static_cast<uint32>(DcPullPhase::Forming) ||
            phase == static_cast<uint32>(DcPullPhase::Advancing) ||
