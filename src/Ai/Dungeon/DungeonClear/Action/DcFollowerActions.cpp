@@ -788,9 +788,7 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
                     ++sameMap;
         followDist = std::max(followDist, DcFormation::RingRadius(sameMap, followDist));
         followDist = DcPullPlanner::RaidRingBesideCrowd(bot, tank->GetPosition(), followDist);
-        // A running follow keeps the distance it was ordered with, so a new ring takes a
-        // new order. A yard more or less is a member who joined or left, not a new ring.
-        if (std::abs(followDist - _followRing) > 2.0f)
+        if (DcFormation::FollowRingIsOld(_followRing, followDist))
         {
             if (_followRing > 0.0f)
                 DcMovement::StopBot(bot, DcMovement::Stop::Hold);

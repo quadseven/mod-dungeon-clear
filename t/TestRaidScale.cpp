@@ -320,8 +320,9 @@ TEST(DcRingBesideCrowdTest, NobodyOfTheRingStandsWhereTheCrowdSeesHim)
         float const ring = DcFormation::RingBesideCrowd(kThirtyImps, at[0], at[1], at[2], wide);
         EXPECT_LE(ring, DcFormation::kRaidTightRingYd);
         // Notice range grows a yard a level, and the imps are up to two levels above the
-        // raid: 22 yards. Plus the seeded yard of a slot.
-        EXPECT_GT(near - (ring + 1.0f), 22.0f);
+        // raid: 22 yards. A follower stands his own reach outside the ring, 1.5 yards, and
+        // his ring may be half a yard old.
+        EXPECT_GT(near - (ring + 1.5f + 0.5f), 22.0f);
     }
 }
 
@@ -333,6 +334,16 @@ TEST(DcRingBesideCrowdTest, TheNearerTheCrowdTheTighterTheRing)
     // Too near for any ring: they stand on the place itself, never on a ring below zero.
     EXPECT_FLOAT_EQ(DcFormation::RingBesideCrowd(kThirtyImps, 1010.0f, -886.0f, -163.0f, 16.0f),
                     DcFormation::kRaidLeastRingYd);
+}
+
+TEST(DcRingBesideCrowdTest, ARingDrawnInIsFollowedAtOnce)
+{
+    EXPECT_TRUE(DcFormation::FollowRingIsOld(0.0f, 16.0f));   // none ordered yet
+    EXPECT_TRUE(DcFormation::FollowRingIsOld(16.0f, 4.0f));
+    EXPECT_TRUE(DcFormation::FollowRingIsOld(4.0f, 2.5f));    // the leader walks nearer
+    EXPECT_FALSE(DcFormation::FollowRingIsOld(16.0f, 15.6f)); // one member left
+    EXPECT_FALSE(DcFormation::FollowRingIsOld(2.5f, 4.0f));
+    EXPECT_TRUE(DcFormation::FollowRingIsOld(4.0f, 16.0f));
 }
 
 TEST(DcRingBesideCrowdTest, TheRingIsWideAgainOnceTheCrowdIsFarEnough)

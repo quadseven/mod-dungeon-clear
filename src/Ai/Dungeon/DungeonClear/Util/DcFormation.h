@@ -87,9 +87,10 @@ namespace DcFormation
     // The widest ring beside a crowd. Forty stand close on it, as a raid of people does.
     inline constexpr float kRaidTightRingYd = 4.0f;
     // The ring is drawn in further where that would still be in the crowd's sight: an
-    // enemy two levels above the raid notices at 22 yards, and a slot lies up to a yard
-    // outside its ring.
-    inline constexpr float kRaidOutOfSightYd = 23.0f;
+    // enemy two levels above the raid notices at 22 yards. A camp slot lies up to a yard
+    // outside its ring, a follower a yard and a half (his own reach), and his ring may be
+    // half a yard old (FollowRingIsOld).
+    inline constexpr float kRaidOutOfSightYd = 23.5f;
     inline constexpr float kRaidLeastRingYd = 1.0f;
 
     // A raid's ring beside a crowd. The leader's place is chosen clear of the packs, but
@@ -118,6 +119,14 @@ namespace DcFormation
             return ring;
         float const clear = nearest - kRaidOutOfSightYd - 1.0f;
         return std::min(ring, std::clamp(clear, kRaidLeastRingYd, kRaidTightRingYd));
+    }
+
+    // Whether a running follow is ordered anew: it keeps the distance it was ordered with.
+    // A ring drawn in is followed at once, for a crowd is near. Wider again takes two
+    // yards: one member who joins or leaves is no new ring.
+    inline bool FollowRingIsOld(float ordered, float now)
+    {
+        return now < ordered - 0.5f || now > ordered + 2.0f;
     }
 
     // Deterministic slot offset on a ring: golden-angle direction from the
