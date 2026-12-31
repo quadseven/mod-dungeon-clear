@@ -1066,6 +1066,45 @@ bool DungeonClearPullAction::Execute(Event /*event*/)
             else
                 camped = DcPullPlanner::ComputeSafeCamp(botAI, trash, setback, safeRadius,
                                                         maxDrag, clearance, drag);
+            // With no camp found the fight would be where the tank stands, and before a
+            // raid boss that can be inside the ring he must not be woken from. A raid does
+            // not pull then: it tries the next pack, and when none is left it stands, the
+            // room's clock runs, and the raid holds.
+            if (Creature* const sleeper = next.has_value()
+                    ? DcTargeting::GetLiveBoss(bot, context, next->entry) : nullptr;
+                sleeper && DcRun::IsRaid(context) && !sleeper->IsInCombat())
+            {
+                float const keep = std::max(DcEngageGeometry::RoomAggroSphereRadius(bot, sleeper),
+                                            DcTargeting::ActiveRoomSkirt(bot, context));
+                float const fightAt = camped.has_value() ? sleeper->GetExactDist2d(&*camped)
+                                                         : sleeper->GetExactDist2d(bot);
+                DungeonClearMath::RaidCampStep const step = DungeonClearMath::RaidCampNext(
+                    DcRun::IsRaid(context), DcTargeting::IsRoomClearActive(bot, context),
+                    fightAt, keep, DcTargeting::HasUnrefusedRoomTrash(bot, context, trash));
+                if (step != DungeonClearMath::RaidCampStep::Pull)
+                {
+                    bool const goOn = step == DungeonClearMath::RaidCampStep::NextPack;
+                    if (pull.raidCampRefused != trash->GetGUID())
+                    {
+                        pull.raidCampRefused = trash->GetGUID();
+                        DC_PULL_INFO("[DC:{}] raid: no camp for {} outside {}'s ring "
+                                     "({:.1f}yd, keep {:.0f}) -> not pulled, {}",
+                                     bot->GetName(), trash->GetGUID().ToString(),
+                                     sleeper->GetName(), fightAt, keep,
+                                     goOn ? "trying the next pack" : "no other pack is left");
+                    }
+                    if (goOn)
+                    {
+                        // As for a pack without a clean lane (DcResolveRoomClearLane).
+                        DcTargeting::RefuseRoomLane(bot, context, trash, DC_ROOM_LANE_PACK_RADIUS);
+                        pull.laneTarget = ObjectGuid::Empty;
+                        pull.ClearDynamicVerdict();
+                        context->GetValue<ObjectGuid>(DcKey::PullTarget)->Reset();
+                    }
+                    DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+                    return true;
+                }
+            }
             pull.PublishCamp(camped.has_value()
                                  ? *camped
                                  : Position(bot->GetPositionX(), bot->GetPositionY(),

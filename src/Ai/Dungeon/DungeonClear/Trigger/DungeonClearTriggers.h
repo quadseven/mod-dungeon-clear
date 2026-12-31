@@ -113,6 +113,17 @@ public:
     bool IsActive() override;
 };
 
+// Raid only: the room before a boss stalled twice (DungeonClearMath::RoomClearStage::
+// Hold). The leader stands still, wherever in the room he is, and the raid fights only
+// what comes to it. Standing still is also what lets the raid's own stall watch, which
+// reads the distance the leader makes, see the stall and end it.
+class DungeonClearRaidBossHoldTrigger : public Trigger
+{
+public:
+    DungeonClearRaidBossHoldTrigger(PlayerbotAI* botAI) : Trigger(botAI, "dungeon clear raid boss hold", 1) {}
+    bool IsActive() override;
+};
+
 // Fires the disable-on-death bailout when a same-map party member is dead AND
 // post-combat rez recovery is NOT viable (full wipe, no living rez class,
 // recovery timed out, or DungeonClear.PostCombatRez off). While recovery IS

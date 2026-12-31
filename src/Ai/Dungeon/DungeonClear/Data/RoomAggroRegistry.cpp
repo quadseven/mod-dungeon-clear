@@ -25,6 +25,13 @@ namespace
     // boss-aggro-sphere exclusion (IsRoomTrash) keeps the gate from livelocking
     // on a mob glued to the boss. A precise whitelist can be added later as a
     // pure optimisation without changing behaviour.
+
+    // Everything that stands or walks in Molten Core but the bosses and their own
+    // guards (Flamewaker, Flamewaker Priest, Core Rager, Firesworn, Protector).
+    std::vector<uint32> const kMoltenCoreNeighbours = {
+        11658, 11659, 11665, 11666, 11667, 11668, 11669, 11671, 11673, 12076, 12100, 12101,
+    };
+
     RoomAggroBoss const kRoomAggroBosses[] =
     {
         // SM Cathedral (189): Mograine -> Whitemane. The grid AttackStart fires
@@ -301,6 +308,36 @@ namespace
           /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 32.0f,
           /*hasCampBox*/ true, /*campMinX*/ -11013.0f, /*campMaxX*/ -10900.0f,
           /*campMinY*/ -1940.0f, /*campMaxY*/ -1800.0f },
+
+        // Molten Core (409) - the eight bosses with a spawn row (#214). None of them
+        // pulls a room by script; they stand among packs whose fight they join. In
+        // two raids of forty Gehennas pulled with five neighbours standing
+        // was a wipe, alone he died without a death; Garr joined a hound's fight 37
+        // yards off and brought his eight.
+        //
+        // radius 60 takes the packs a boss fight reaches. The whitelist leaves out
+        // every boss's own guards, which come with him.
+        //
+        // pullOutRadius 12: a firelord stands within 25 yards of Gehennas, inside the
+        // computed sphere, and would otherwise be left for the boss pull. It also
+        // forces the set-up pull. skirtRadius 45 keeps the camp further off than the
+        // 37 yards from which Garr came.
+        { 409, 12118, 60.0f, kMoltenCoreNeighbours, false, 0.0f, 0.0f,
+          /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 45.0f },  // Lucifron
+        { 409, 11982, 60.0f, kMoltenCoreNeighbours, false, 0.0f, 0.0f,
+          /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 45.0f },  // Magmadar
+        { 409, 12259, 60.0f, kMoltenCoreNeighbours, false, 0.0f, 0.0f,
+          /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 45.0f },  // Gehennas
+        { 409, 12057, 60.0f, kMoltenCoreNeighbours, false, 0.0f, 0.0f,
+          /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 45.0f },  // Garr
+        { 409, 12264, 60.0f, kMoltenCoreNeighbours, false, 0.0f, 0.0f,
+          /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 45.0f },  // Shazzrah
+        { 409, 12056, 60.0f, kMoltenCoreNeighbours, false, 0.0f, 0.0f,
+          /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 45.0f },  // Baron Geddon
+        { 409, 12098, 60.0f, kMoltenCoreNeighbours, false, 0.0f, 0.0f,
+          /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 45.0f },  // Sulfuron Harbinger
+        { 409, 11988, 60.0f, kMoltenCoreNeighbours, false, 0.0f, 0.0f,
+          /*pullOutRadius*/ 12.0f, /*skirtRadius*/ 45.0f },  // Golemagg
     };
 }
 

@@ -874,3 +874,68 @@ TEST(DcRestFloorTest, TheStilgissRoomWithADryMageWaitsForTheDrinkEndToEnd)
     PullSize const fed = ClassifyPullSize(6, 6, 12, r, kNeverWholePct);
     EXPECT_EQ(fed, HoldDryPartyFromChainedBoss(fed, /*bossChained*/ true, r));
 }
+
+// ---- the size bound of a raid's pull (#214) ------------------------------------
+//
+// Molten Core, forty: a pack of thirty imps (90 thirds) was pulled whole at a dry
+// raid and cost sixteen dead. Set-up pulls up to 33 thirds went well.
+
+namespace
+{
+    Readiness ReadyRaid() { return Readiness{}; }
+
+    Readiness RaidAtHalfMana()
+    {
+        Readiness r;
+        r.healerManaPct = 50.0f;
+        r.lowestManaPct = 50.0f;
+        r.lowestDamageManaPct = 50.0f;
+        return r;
+    }
+}
+
+TEST(DcRestFloorTest, ARaidHoldsNinetyThirdsAtHalfManaAndPullsThemOnceReady)
+{
+    PullSize const dry = BoundRaidPull(PullSize::FacePull, 90, RaidAtHalfMana());
+    EXPECT_EQ(PullSize::Wait, dry);
+    EXPECT_TRUE(RaidPullSizeHolds(dry));
+
+    PullSize const ready = BoundRaidPull(PullSize::FacePull, 90, ReadyRaid());
+    EXPECT_EQ(PullSize::SetUp, ready);  // to a camp, never walked into
+    EXPECT_FALSE(RaidPullSizeHolds(ready));
+}
+
+// Who drinks between the ordinary floor and the bound's own bar? Everybody who has drunk
+// and eaten up to the targets of the hold must pass the bound, or the raid stands with
+// nobody sitting down.
+TEST(DcRestFloorTest, ARaidThatDrankUpToTheHoldsTargetsIsReadyForTheBigPack)
+{
+    Readiness r;
+    r.healerManaPct = RaidSizeHoldMana(Role::Healer);
+    r.lowestDamageManaPct = RaidSizeHoldMana(Role::Damage);
+    r.lowestManaPct = r.lowestDamageManaPct;
+    r.tankHpPct = RaidSizeHoldHp(Role::Tank);
+    EXPECT_EQ(PullSize::SetUp, BoundRaidPull(PullSize::FacePull, 90, r));
+    // A healer at 55 is above the ordinary floor and still short of the bound.
+    r.healerManaPct = 55.0f;
+    EXPECT_EQ(PullSize::Wait, BoundRaidPull(PullSize::FacePull, 90, r));
+    EXPECT_LT(r.healerManaPct, RaidSizeHoldMana(Role::Healer));
+}
+
+TEST(DcRestFloorTest, ARaidWithOneDeadOrOneFightingIsNotReadyForABigPack)
+{
+    Readiness down = ReadyRaid();
+    down.membersDown = 1;
+    EXPECT_EQ(PullSize::Wait, BoundRaidPull(PullSize::SetUp, 90, down));
+
+    Readiness fighting = ReadyRaid();
+    fighting.membersFighting = 1;
+    EXPECT_EQ(PullSize::Wait, BoundRaidPull(PullSize::SetUp, 90, fighting));
+}
+
+TEST(DcRestFloorTest, FortyFiveThirdsAreTheBoundAndSmallerPacksAreLeftAlone)
+{
+    EXPECT_EQ(PullSize::FacePull, BoundRaidPull(PullSize::FacePull, 45, RaidAtHalfMana()));
+    EXPECT_EQ(PullSize::SetUp, BoundRaidPull(PullSize::SetUp, 33, RaidAtHalfMana()));
+    EXPECT_EQ(PullSize::Wait, BoundRaidPull(PullSize::FacePull, 46, RaidAtHalfMana()));
+}

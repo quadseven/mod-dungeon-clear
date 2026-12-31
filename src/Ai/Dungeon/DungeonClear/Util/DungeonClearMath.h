@@ -1078,6 +1078,44 @@ namespace DungeonClearMath
         return timeoutMs && c.idleMs > timeoutMs;
     }
 
+    // The raid's no-progress clock. It differs from the party's in two ways, both because
+    // Molten Core's bosses stand among walkers and the hold must come all the same:
+    //
+    //   - only a new LOWEST count is progress. A walker who steps out of the circle lowers
+    //     the count without a kill, and counting that as one restarts the clock at every
+    //     step out, for ever.
+    //   - outside the room, or with the room empty, the clock stands still instead of
+    //     starting over: a camp may lie outside the room's window.
+    //
+    // It starts over with the boss or the run session, which reset the whole struct.
+    struct RaidRoomClock
+    {
+        bool begun = false;
+        std::uint32_t lowest = 0;
+        std::uint32_t idleMs = 0;
+        std::uint32_t lastTickMs = 0;
+    };
+
+    inline bool RaidRoomStalled(RaidRoomClock& c, std::uint32_t remaining, bool inRoom, bool busy,
+                                std::uint32_t now, std::uint32_t timeoutMs)
+    {
+        std::uint32_t const prevTick = c.lastTickMs;
+        c.lastTickMs = now ? now : 1;
+        if (!inRoom && !c.begun)
+            return false;
+        if (inRoom && (!c.begun || remaining < c.lowest))
+        {
+            c.begun = true;
+            c.lowest = remaining;
+            c.idleMs = 0;
+            return false;
+        }
+        std::uint32_t const elapsed = (prevTick && now >= prevTick) ? now - prevTick : 0;
+        if (inRoom && remaining != 0 && !busy && elapsed <= DC_ROOM_CLEAR_MAX_OBSERVED_GAP_MS)
+            c.idleMs += elapsed;
+        return timeoutMs && c.idleMs > timeoutMs;
+    }
+
     // The room clear's two-stage give-up (pure). One no-progress timeout is not the
     // end of a room clear: the first one only means "stop holding oversize packs and
     // pull them with the set-up maneuver" (the planner already does that once
@@ -1095,6 +1133,7 @@ namespace DungeonClearMath
         Clearing = 0,   // the first timeout has not run out
         Oversize,       // gave up once: oversize packs allowed, room still counted
         Final,          // gave up for good: the set is empty, pull the boss
+        Hold,           // raid: stalled twice; the room stays counted, nobody pulls
     };
 
     struct RoomClearStages
@@ -1103,12 +1142,23 @@ namespace DungeonClearMath
         RoomClearClock second;
         bool gaveUp = false;     // the first timeout ran out (latched)
         bool finished = false;   // the second ran out too (latched)
+        RaidRoomClock raid;      // raid: the one clock, over both timeouts
+        bool holding = false;    // raid: it ran out; ends with the next new lowest count
     };
 
     inline RoomClearStage StepRoomClearStages(RoomClearStages& s, std::uint32_t remaining,
                                               bool inRoom, bool busy, std::uint32_t now,
-                                              std::uint32_t timeoutMs)
+                                              std::uint32_t timeoutMs, bool raid = false)
     {
+        // A raid never pulls a boss with the rest of his room, so neither timeout lets
+        // go of anything: two of them without a kill mean Hold, and the next kill means
+        // clearing again. What ends a hold for good is the raid's own stall watch, not
+        // a second clock here.
+        if (raid)
+        {
+            s.holding = RaidRoomStalled(s.raid, remaining, inRoom, busy, now, 2 * timeoutMs);
+            return s.holding ? RoomClearStage::Hold : RoomClearStage::Clearing;
+        }
         if (s.finished)
             return RoomClearStage::Final;
         if (!s.gaveUp)
@@ -1127,6 +1177,51 @@ namespace DungeonClearMath
             return RoomClearStage::Final;
         }
         return RoomClearStage::Oversize;
+    }
+
+    // Whether the room's no-progress clock pauses. `sizeHold`: a pack is held as too big
+    // until the raid is ready. Its bar is higher than the between-pulls gate's, so
+    // without this a raid drinking up to it would be counted as stalled, and then held
+    // for good with its mana back.
+    inline bool RoomClockBusy(bool inCombat, bool betweenPullsReady, bool sizeHold)
+    {
+        return inCombat || !betweenPullsReady || sizeHold;
+    }
+
+    // Raid: what to do with a pack whose camp (or the leader's own spot, when no camp was
+    // found) lies `distToBoss` from a sleeping boss. Too near and he would be woken, so the
+    // next pack is tried, and with every pack left refused the raid stands. Never "the
+    // nearest one anyway": that is a party's last resort.
+    enum class RaidCampStep : std::uint8_t
+    {
+        Pull = 0,
+        NextPack,
+        Stand,
+    };
+
+    inline RaidCampStep RaidCampNext(bool raid, bool roomClear, float distToBoss, float keep,
+                                     bool otherPackLeft)
+    {
+        if (!raid || !roomClear || distToBoss >= keep)
+            return RaidCampStep::Pull;
+        return otherPackLeft ? RaidCampStep::NextPack : RaidCampStep::Stand;
+    }
+
+    // True once a room has stayed empty for `settleMs` on end. A wanderer who walks
+    // out of the circle empties the count for a moment; opening the boss on that
+    // moment pulls him with the wanderer on his way back. `emptySinceMs` is the
+    // caller's, 0 = not empty.
+    inline bool RoomSettled(std::uint32_t& emptySinceMs, std::uint32_t remaining,
+                            std::uint32_t now, std::uint32_t settleMs)
+    {
+        if (remaining != 0)
+        {
+            emptySinceMs = 0;
+            return false;
+        }
+        if (emptySinceMs == 0 || now < emptySinceMs)
+            emptySinceMs = now ? now : 1;
+        return now - emptySinceMs >= settleMs;
     }
 
     // Engage-fizzle handoff latch (pure). An advanced-pull "camp fight" ended with

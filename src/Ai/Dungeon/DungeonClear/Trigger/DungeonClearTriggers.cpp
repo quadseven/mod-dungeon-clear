@@ -582,6 +582,17 @@ bool DungeonClearRoomTrashTrigger::IsActive()
     return DcTargeting::NearestRoomTrash(bot, context) != nullptr;
 }
 
+bool DungeonClearRaidBossHoldTrigger::IsActive()
+{
+    if (!IsEnabled(context, bot))
+        return false;
+    if (!bot || bot->isDead() || !MayDrive(bot, context) || !DcRun::IsRaid(context))
+        return false;
+    // Not while the raid rests, loots or raises somebody: those rungs stand lower, and
+    // nothing walks the leader on until the raid is ready again.
+    return DcTargeting::RoomClearHolds(bot, context) && IsBetweenPullsReady(bot, context);
+}
+
 bool DungeonClearRoomPreClearHoldTrigger::IsActive()
 {
     // IsEnabled already gates on enabled + not-paused + leader (tank). Followers
@@ -953,6 +964,17 @@ namespace
                     static_cast<uint32>(std::strcmp(key, "RestManaPct") == 0
                                             ? DC_SCRIPTED_PULL_MUSTER_MP
                                             : DC_SCRIPTED_PULL_MUSTER_HP));
+            // The same rule for a raid that holds a pack over its bound: the bound asks
+            // for more mana than the ordinary target, so the drinking names its number.
+            if (DcPartyState::RaidSizeHold(bot, tankAI->GetAiObjectContext()))
+            {
+                DcRestFloorDecision::Role const role = DcPartyState::RoleOf(bot);
+                return std::max<uint32>(
+                    configured, static_cast<uint32>(
+                                    std::strcmp(key, "RestManaPct") == 0
+                                        ? DcRestFloorDecision::RaidSizeHoldMana(role)
+                                        : DcRestFloorDecision::RaidSizeHoldHp(role)));
+            }
         }
 
         return configured;

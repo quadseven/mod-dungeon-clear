@@ -627,16 +627,19 @@ bool DcPullPlanner::ClassifyPullAdvanced(PlayerbotAI* botAI, Unit* target,
     //
     // The size gate adds the third answer: a pack far over the ceiling is not
     // pulled whole (DcRestFloorDecision::ClassifyPullSize). Off in raids, whose
-    // ceiling sizes forty bodies, and by PullOversizeHold (off on heroic).
-    bool const sizeGate = DcSettings::GetBool(bot, "PullOversizeHold") &&
-                          !(bot->GetMap() && bot->GetMap()->IsRaid());
-    DcRestFloorDecision::PullSize const rawSize = sizeGate
+    // ceiling sizes forty bodies, and by PullOversizeHold (off on heroic). A raid has a
+    // bound of its own instead (DcRestFloorDecision::BoundRaidPull).
+    bool const raid = bot->GetMap() && bot->GetMap()->IsRaid();
+    bool const sizeGate = DcSettings::GetBool(bot, "PullOversizeHold") && !raid;
+    DcRestFloorDecision::PullSize const partySize = sizeGate
         ? DcRestFloorDecision::ClassifyPullSize(
               weightThirds, tagThirds, fragileCeilingThirds, ready,
               DcSettings::GetUInt(bot, "PullOversizeNeverPct"))
         : (DcRestFloorDecision::ShouldSetUp(weightThirds, fragileCeilingThirds, ready)
                ? DcRestFloorDecision::PullSize::SetUp
                : DcRestFloorDecision::PullSize::FacePull);
+    DcRestFloorDecision::PullSize const rawSize =
+        raid ? DcRestFloorDecision::BoundRaidPull(partySize, weightThirds, ready) : partySize;
     // A dungeon boss other than the target among the mobs this pull would bring
     // is a fight a dry damage dealer cannot carry, waiver or not
     // (mod-dungeon-clear#156: Fineous Darkvire in chain range of the Stilgiss room).
@@ -1063,7 +1066,14 @@ void DcPullPlanner::UpdateDynamicPullMode(PlayerbotAI* botAI, AiObjectContext* c
         // pack, the A/B lever) are someone else's decision and are never held.
         bool const sizeWait = cls.size == DcRestFloorDecision::PullSize::Wait ||
                               cls.size == DcRestFloorDecision::PullSize::TooBig;
-        if (sizeWait && !forceAdv)
+        // A raid's bound is no such decision: every boss room forces Advanced, and a
+        // pack over the bound is held there too, until the raid is ready and with no
+        // clock, so neither exemption applies to it.
+        bool const raidBound = bot->GetMap() && bot->GetMap()->IsRaid() &&
+                               cls.fullCount > DcRestFloorDecision::kRaidPackThirds;
+        if (sizeWait && raidBound)
+            obs.sizeHold = DcRestFloorDecision::RaidPullSizeHolds(cls.size);
+        else if (sizeWait && !forceAdv)
         {
             uint32 const now = getMSTime();
             if (pull.oversizeWaitSince == 0)

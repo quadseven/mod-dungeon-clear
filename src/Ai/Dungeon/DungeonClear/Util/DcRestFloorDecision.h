@@ -155,6 +155,14 @@ namespace DcRestFloorDecision
         std::uint32_t waitedMs = 0;
     };
 
+    // What a raid drinks and eats up to while a pack over its bound is held: the bars
+    // FullyReady asks for, or nobody would sit down between the ordinary floors and them.
+    // A target to drink to and not a floor to wait on: the between-pulls gate keeps its
+    // own, so a healer who does not drink cannot run the party-wait ceiling out and end
+    // the clear. 0 = nothing beyond the ordinary target.
+    float RaidSizeHoldMana(Role role);
+    float RaidSizeHoldHp(Role role);
+
     struct Floors
     {
         float hp = 0.0f;
@@ -333,6 +341,22 @@ namespace DcRestFloorDecision
     PullSize HoldDryPartyFromChainedBoss(PullSize size, bool bossChained, Readiness const& r);
 
     bool PullSizeHolds(PullSize size, bool waitExpired, bool roomClearGaveUp = false);
+
+    // ---- a raid's own bound ---------------------------------------------------
+    //
+    // The ceiling above is worked out for five and says nothing about forty. A raid
+    // has one fixed bound instead: a pack over kRaidPackThirds is held while the raid
+    // makes ready (FullyReady: nobody down or fighting, mana back) and then taken as
+    // a set-up pull to a camp. It is a bound, not a wall: a pack on the only road is
+    // pulled in the end. Nothing here has a clock; a raid that never gets ready is
+    // the business of whoever ordered the run.
+    constexpr unsigned kRaidPackThirds = 45;  // fifteen elites
+
+    PullSize BoundRaidPull(PullSize size, unsigned weightThirds, Readiness const& r);
+
+    // A raid's hold ends by readiness alone, never by a wait running out and never
+    // because the room clear before a boss gave up.
+    bool RaidPullSizeHolds(PullSize size);
 }
 
 #endif  // _DC_REST_FLOOR_DECISION_H

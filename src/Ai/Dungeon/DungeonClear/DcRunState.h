@@ -99,6 +99,11 @@ struct DcRunState
     // one honest fact of the run session, cleared with it by Reset().
     bool        raidRun = false;
 
+    // The room clear before a boss has read this run session. False again after Reset(),
+    // so a raid that is regrouped and armed again gets a fresh try at a room it held
+    // before (DungeonClearRoomTrashValue).
+    bool        roomClearBegun = false;
+
     // Short human phrase describing WHY the run is paused, for the status panel to
     // tell a manual `dc pause` apart from a door auto-pause. Set at each pause site
     // the moment `paused` flips true; read only while paused. Empty falls back to a

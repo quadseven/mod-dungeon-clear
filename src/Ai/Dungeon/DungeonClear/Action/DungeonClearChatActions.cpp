@@ -5,6 +5,7 @@
 
 #include "DungeonClearChatActions.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 
 #include <map>
 #include <optional>
@@ -584,6 +585,14 @@ bool DcSkipAction::Execute(Event event)
     std::unordered_set<uint32>& skipped =
         context->GetValue<std::unordered_set<uint32>&>(DcKey::Skipped)->Get();
     skipped.insert(current->entry);
+
+    // A raid passed by a boss: he is not dead and nothing counts him so. Say who and why
+    // while the reason is still there to read.
+    if (DcRun::IsRaid(context))
+        LOG_INFO("playerbots.dungeonclear", "[DC:{}] raid: {} ({}) is passed, not dead: {}",
+                 bot->GetName(), current->name, current->entry,
+                 DcTargeting::RoomClearHolds(bot, context) ? "room not clear"
+                                                           : "skipped by order");
 
     // New target gets a clean slate (abort any in-flight pull on the old target).
     ResetPullTransient(context);

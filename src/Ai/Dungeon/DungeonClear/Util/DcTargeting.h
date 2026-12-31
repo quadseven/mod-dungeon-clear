@@ -314,6 +314,12 @@ public:
     // is "too big to pull whole" must not keep the tank planted for good.
     static bool RoomClearGaveUp(Player* bot, AiObjectContext* ctx);
 
+    // Raid: the clear before the next boss stalled twice and holds.
+    static bool RoomClearHolds(Player* bot, AiObjectContext* ctx);
+
+    // The room before the next boss has been empty for some seconds on end.
+    static bool RoomSettled(Player* bot, AiObjectContext* ctx);
+
     // True when `pack` stands inside the wake radius of the next boss and that
     // boss is a room-aggro boss still asleep (DcBossWakeVeto::PackOffLimits). The
     // radius is the room-trash exclusion's own (the row's pullOutRadius, else

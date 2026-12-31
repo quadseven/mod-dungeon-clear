@@ -560,6 +560,12 @@ bool DcPartyState::HasUsableDrink(Player* member)
                 ->GetValue<std::vector<Item*>>("inventory items", "drink")->Get().empty();
 }
 
+bool DcPartyState::RaidSizeHold(Player* bot, AiObjectContext* context)
+{
+    return bot && context && bot->GetMap() && bot->GetMap()->IsRaid() &&
+           context->GetValue<DcPullContext&>(DcKey::PullContext)->Get().decision ==
+               DcPullDecisionCode::OversizeHold;
+}
 DcPartyState::RestGate DcPartyState::GetRestGate(Player* bot, AiObjectContext* context)
 {
     RestGate gate;  // 0/0 — spread-only readiness

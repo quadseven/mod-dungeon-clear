@@ -23,6 +23,7 @@
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcEngageGeometry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcStatusPublisher.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
@@ -30,6 +31,16 @@
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 
 GuidVector DungeonClearRoomTrashValue::Calculate()
+{
+    // Every way out of the scan goes through here, so a room that was never in reach
+    // settles like an empty one and cannot hold the boss for good.
+    GuidVector out = RemainingTrash();
+    settled = DungeonClearMath::RoomSettled(emptySinceMs, static_cast<uint32>(out.size()),
+                                            getMSTime(), DC_ROOM_SETTLE_MS);
+    return out;
+}
+
+GuidVector DungeonClearRoomTrashValue::RemainingTrash()
 {
     GuidVector out;
 
@@ -49,6 +60,14 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
         stages = {};
         noteSent = false;
         return out;
+    }
+
+    // A new run session (a regroup arms the raid again) starts the room over, also when
+    // nobody read this value while the run was off.
+    if (!DcRun::Of(context).roomClearBegun)
+    {
+        DcRun::Of(context).roomClearBegun = true;
+        trackedBoss = 0;
     }
 
     std::optional<DungeonBossInfo> next = AI_VALUE(std::optional<DungeonBossInfo>, DcKey::NextDungeonBoss);
@@ -367,13 +386,28 @@ GuidVector DungeonClearRoomTrashValue::Calculate()
     bool const inRoom =
         remaining && DcEngageGeometry::WithinRoomClearWindow(bot, context, *next);
     bool const busy = remaining && inRoom &&
-        (bot->IsInCombat() ||
-         !DcTickMemoAccess::BetweenPullsReady(bot, context, /*requireNoLoot*/ true));
+        DungeonClearMath::RoomClockBusy(
+            bot->IsInCombat(),
+            DcTickMemoAccess::BetweenPullsReady(bot, context, /*requireNoLoot*/ true),
+            DcPartyState::RaidSizeHold(bot, context));
     uint32 const timeoutMs = DcSettings::GetUInt(bot, "RoomClearTimeout") * 1000u;
     bool const wasGaveUp = stages.gaveUp;
+    bool const wasHolding = stages.holding;
     switch (DungeonClearMath::StepRoomClearStages(stages, remaining, inRoom, busy, now,
-                                                  timeoutMs))
+                                                  timeoutMs, DcRun::IsRaid(context)))
     {
+        case DungeonClearMath::RoomClearStage::Hold:
+            if (!wasHolding && DcLeaderSignal::IsDungeonClearLeader(bot))
+            {
+                DcStatusPublisher::SendAddonMessage(
+                    botAI, "CHAT\tCouldn't clear the room before " + next->name +
+                               ", so I'm holding: he is not pulled with the rest.");
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] raid: the room before {} does not clear ({} left after "
+                         "{}s without a kill) -> HOLDING, the boss is not pulled with them",
+                         bot->GetName(), next->name, remaining, 2 * timeoutMs / 1000u);
+            }
+            break;
         case DungeonClearMath::RoomClearStage::Clearing:
             break;
         case DungeonClearMath::RoomClearStage::Oversize:

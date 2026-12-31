@@ -162,6 +162,10 @@ public:
         std::uint32_t waitedMs = 0;
     };
 
+    // The leader's pull governor holds a pack as too big for a raid that is not ready.
+    // `context` is the leader's.
+    static bool RaidSizeHold(Player* bot, AiObjectContext* context);
+
     // Whether `member` holds a drink it is old enough to use. A member with no
     // PlayerbotAI is a real player, whose client drinks, so the answer is yes.
     // Shared by the gate's floors and the needs-drink trigger so both agree.
