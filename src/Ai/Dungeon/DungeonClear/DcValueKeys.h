@@ -90,6 +90,7 @@ namespace DcKey
     inline constexpr char const* LootCampGuid            = "dungeon clear loot camp guid";
     inline constexpr char const* LootCampStart           = "dungeon clear loot camp start";
     inline constexpr char const* FollowedTank            = "dungeon clear followed tank";
+    inline constexpr char const* RaidIdleHostiles        = "dungeon clear raid idle hostiles";
     inline constexpr char const* PullMode                = "dungeon clear pull mode";
     inline constexpr char const* PullModeCurrent         = "dungeon clear pull mode current";
     inline constexpr char const* PullTarget              = "dungeon clear pull target";

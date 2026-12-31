@@ -8,7 +8,9 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 #include "Position.h"
+#include "DcFormation.h"
 #include "DcRestFloorDecision.h"
 
 class Player;
@@ -56,6 +58,13 @@ public:
     // result is stable across ticks for a given (bot, camp), so MoveTo dedups it
     // and the follower settles on one spot instead of jittering.
     static Position ComputeCampSlot(Player* bot, Position const& camp);
+
+    // Every living hostile within `yards` of a raid's bot that is not fighting yet.
+    static std::vector<DcFormation::CrowdSpot> RaidIdleHostiles(Player* bot, float yards);
+
+    // In a raid: `ring` around a place, drawn in when it would come near a crowd that
+    // nobody pulled (DcFormation::RingBesideCrowd). Outside a raid `ring` itself.
+    static float RaidRingBesideCrowd(Player* bot, Position const& around, float ring);
 
     // Clamped heal-approach point for a held ranged healer during an advanced
     // pull. Returns a navmesh-snapped point at ~85% of healRange from healTarget

@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "Define.h"
+#include "DcRestFloorDecision.h"
 
 // Shared formation geometry for parking a party/raid around an anchor (camp
 // fan, follow fan, post-drop scatter). Pure arithmetic, header-only, kernel
@@ -66,6 +68,50 @@ namespace DcFormation
         r.ranged = std::max(RingRadius(rangedCount, baseRadius), r.melee + kRingGapYd);
         r.healer = std::max(RingRadius(healerCount, baseRadius), r.ranged + kRingGapYd);
         return r;
+    }
+
+    // A hostile that is not fighting yet: its place, its weight in thirds of an elite,
+    // and whether it stands there or walks a patrol.
+    struct CrowdSpot
+    {
+        float x;
+        float y;
+        float z;
+        uint32 thirds;
+        bool stands;
+    };
+
+    // How far a raid's member stays from a crowd that nobody pulled. An enemy of the
+    // raid's own level notices at 20 yards, a few levels above it a little earlier.
+    inline constexpr float kRaidClearOfCrowdYd = 25.0f;
+    // The ring beside a crowd. Forty stand close on it, as a raid of people does.
+    inline constexpr float kRaidTightRingYd = 4.0f;
+
+    // A raid's ring beside a crowd. The leader's place is chosen clear of the packs, but
+    // forty members stand on a ring 16 yards wide around it, so the ring itself reached
+    // into the sight of a crowd the leader had passed at 28 yards. What stands around the
+    // place counts all packs together, as RaidCrowdNear does; a crowd over the raid's
+    // bound that the ring would come near draws the ring in. The ring is drawn in and not
+    // turned away: a follow slot keeps its angle to the leader's facing, so a slot on the
+    // far side comes round when he turns. Walkers do not count: a patrol going by would
+    // move the whole raid in and out while it drinks.
+    inline float RingBesideCrowd(std::vector<CrowdSpot> const& idle, float x, float y, float z,
+                                 float ring)
+    {
+        uint32 thirds = 0;
+        float nearest = DcRestFloorDecision::kRaidCrowdYards + ring;
+        for (CrowdSpot const& s : idle)
+        {
+            float const flat = std::hypot(s.x - x, s.y - y);
+            if (!s.stands || flat > DcRestFloorDecision::kRaidCrowdYards + ring ||
+                std::abs(s.z - z) > DcRestFloorDecision::kRaidCrowdHeight)
+                continue;
+            thirds += s.thirds;
+            nearest = std::min(nearest, flat);
+        }
+        if (thirds <= DcRestFloorDecision::kRaidPackThirds || nearest - ring >= kRaidClearOfCrowdYd)
+            return ring;
+        return std::min(ring, kRaidTightRingYd);
     }
 
     // Deterministic slot offset on a ring: golden-angle direction from the
