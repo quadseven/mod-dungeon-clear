@@ -75,9 +75,10 @@ class AgentsOutline(unittest.TestCase):
         self.assertEqual(hashlib.sha256(claude).hexdigest(), CLAUDE_SHARED_SHA256)
         self.assertEqual(claude.decode().count("\n\n"), 3)
 
-    def test_the_repo_part_names_the_worldserver_pin_file(self):
+    def test_the_repo_part_says_the_pin_without_a_private_path(self):
         agents = _repo_part((ROOT / "AGENTS.md").read_text())
-        self.assertIn("infra UPSTREAM-PINS.env", agents)
+        self.assertNotIn("UPSTREAM-PINS.env", agents)
+        self.assertIn("pinned by full digest", agents)
         self.assertIn("quadseven/prod", agents)
 
 

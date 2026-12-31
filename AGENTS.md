@@ -285,6 +285,7 @@ Shared workflows: none. Every workflow here lives in this repo. The leak scan is
 - The `tests.yml` filter and the `t/run_tests.sh` filter both list suites by name. A per-dungeon suite that matches neither pattern is skipped silently, so name it or add it to the filter.
 - `tests.yml` pins core and mod-playerbots in two matrix legs. Move both legs when the deployed pins move.
 - Sources are globbed at configure time. After adding or removing a `.cpp`, touch `CMakeLists.txt` to force a re-glob.
+- Tests are not globbed. `mod-dungeon-clear.cmake` lists each `t/Test*.cpp` by name, and a file missing there is never built, while CI stays green. Add its line, and read its suite name in the job log.
 - Tunables are read through `DcSettings`. Decision cores use no RNG primitives. Code must build under MSVC. The three lints above enforce these. `.gitattributes` forces LF.
 
 Two worktrees are permanent and must never be removed. They are live running copies, not feature work:
@@ -304,7 +305,7 @@ These unmerged branches diverge from prod on purpose. Do not delete them:
 
 ## Deploy
 
-Merging deploys nothing. A private deploy repo pins the module SHA, and the realm's worldserver image tracks the head of `quadseven/prod` (infra UPSTREAM-PINS.env). A worldserver roll logs every bot out. The procedure is `docs/ROLLS.md` in `quadseven/wow-overseer`. Label a merged, undeployed ticket `loom:merged`. `loom:shipped` means it runs on the realm and its proof was seen. The operator builds and deploys.
+Merging deploys nothing. A private deploy repo pins the module SHA, and the realm's worldserver image is pinned by full digest, never a moving tag. A worldserver roll logs every bot out. The procedure is `docs/ROLLS.md` in `quadseven/wow-overseer`. Label a merged, undeployed ticket `loom:merged`. `loom:shipped` means it runs on the realm and its proof was seen. The operator builds and deploys.
 
 ## Ownership
 
