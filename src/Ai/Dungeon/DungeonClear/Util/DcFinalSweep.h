@@ -31,6 +31,7 @@
 //     is honoured, so a player's (or the watchdog's) repeated skip still ends it;
 //   - kTotalCapMs from the first sweep of the run: no more revisits after that;
 //   - a corpse (dead, bit not yet flipped) is never a sweep target;
+//   - nor is a boss who comes only when others are dead (needsDead), before they are;
 //   - skipByDesign bosses and bosses whose done signal reads set are never missing.
 // Pure: no game types. The caller reads the live signals into the predicates.
 namespace DcFinalSweep
@@ -81,6 +82,11 @@ namespace DcFinalSweep
         Decision d;
         DungeonBossInfo const* best = nullptr;
         bool anyMissing = false;
+        // A corpse counts as done here: its bit follows, and what it opens may open.
+        auto const isDone = [&](DungeonBossInfo const& b) {
+            return AnchorDoneByEncounterMask(b, completedMask) || doneByInstance(b) ||
+                   isCorpse(b.entry);
+        };
         for (DungeonBossInfo const& b : bosses)
         {
             if (b.kind != DungeonAnchorKind::Boss || b.skipByDesign)
@@ -92,6 +98,10 @@ namespace DcFinalSweep
             if (HasRealBit(b))
                 d.missingMask |= 1u << b.encounterIndex;
             anyMissing = true;
+            // Missing, but not there yet: no attempt and no clock is spent on it while
+            // a boss it needs dead still stands.
+            if (!AnchorNeedsStanding(b, bosses, isDone).empty())
+                continue;
             auto it = st.attempts.find(b.entry);
             if (it != st.attempts.end() && it->second >= kMaxAttemptsPerBoss)
                 continue;

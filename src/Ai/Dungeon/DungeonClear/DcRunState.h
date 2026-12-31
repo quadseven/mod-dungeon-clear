@@ -80,6 +80,10 @@ struct DcRunState
     // Final-sweep budget (Util/DcFinalSweep.h): the sweeps spent per boss and the
     // clock of the run's first one. Cleared with the run by Reset().
     DcFinalSweep::State finalSweep;
+
+    // The bosses last named in the log as holding a later one shut, so that they are
+    // said once and again only when they change (NextDungeonBossValue).
+    std::vector<uint32> saidStanding;
     bool        paused  = false;   // soft-stop layered on `enabled`; see OnResume
     uint32      runInstanceId   = 0;    // instance that accepted `dc on`; 0 = none
     bool        corpseRunHold   = false; // released owner ghost; resume there after resurrection

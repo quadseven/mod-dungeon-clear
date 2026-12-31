@@ -71,6 +71,18 @@ namespace
     constexpr float kRagX = 838.308f, kRagY = -831.467f, kRagZ = -232.185f;
 
     constexpr uint32 kEventSummonRagnaros = 1;
+
+    // Who must be dead before Majordomo is summoned: CheckMajordomoExecutus in
+    // instance_molten_core.cpp asks for every boss before him except Lucifron.
+    std::vector<uint32> const kMajordomoNeeds = {
+        11982,  // Magmadar
+        12259,  // Gehennas
+        12057,  // Garr
+        12264,  // Shazzrah
+        12056,  // Baron Geddon
+        12098,  // Sulfuron Harbinger
+        11988,  // Golemagg
+    };
 }
 
 void RegisterMoltenCoreEvents(std::vector<DungeonEvent>& out)
@@ -148,6 +160,10 @@ void RegisterMoltenCoreRoster(std::vector<BossRosterPatch>& t)
     p.add.push_back(MakeBoss(kRagnaros, kMapId, "Ragnaros",
                              kRagX, kRagY, kRagZ, /*completionFrom*/ 0,
                              /*orderOverride*/ 10, kSlotRagnaros));
+
+    // The whole finale hangs on Majordomo, and he on the seven.
+    for (DungeonBossInfo& anchor : p.add)
+        anchor.needsDead = kMajordomoNeeds;
 
     t.push_back(std::move(p));
 }

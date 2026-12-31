@@ -133,6 +133,11 @@ struct DungeonBossInfo
     // every run of the map. Stamped by a BossRosterPatch::skipByDesign entry.
     bool skipByDesign{false};
 
+    // The bosses that must be dead before this anchor is there at all, by entry: the
+    // instance script calls it only then. While one of them lacks, the anchor is no
+    // target, so nobody is walked to a boss who has not come. Empty = always open.
+    std::vector<uint32> needsDead;
+
     // EVERY spawn point of this entry on the map, in creature_data order, when
     // there is more than one — x/y/z above hold the first. BossSpawnIndex dedups
     // the derived roster by entry (one anchor per boss), and for most bosses that
@@ -197,6 +202,21 @@ inline bool AnchorDoneByEncounterMask(DungeonBossInfo const& b, uint32 completed
     if (b.kind != DungeonAnchorKind::Boss && !b.doneWithBossBit)
         return false;
     return b.encounterIndex < 32 && (completedMask & (1u << b.encounterIndex)) != 0u;
+}
+
+// Which of the bosses `b` needs dead still stand. `isDone(boss)` answers for a row of
+// the list; a needed entry that has no row there cannot be judged and does not count,
+// or a wing without it would never open the anchor.
+template <typename IsDone>
+inline std::vector<DungeonBossInfo const*> AnchorNeedsStanding(
+    DungeonBossInfo const& b, std::vector<DungeonBossInfo> const& bosses, IsDone const& isDone)
+{
+    std::vector<DungeonBossInfo const*> standing;
+    for (uint32 const entry : b.needsDead)
+        for (DungeonBossInfo const& other : bosses)
+            if (other.entry == entry && !isDone(other))
+                standing.push_back(&other);
+    return standing;
 }
 
 // Does the instance script say this anchor is finished — by its boss-state slot

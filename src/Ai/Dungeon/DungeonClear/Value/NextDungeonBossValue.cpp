@@ -211,7 +211,17 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
     // clear sequential. The empty-result == all-cleared contract that
     // AllClearedTrigger relies on still holds: the list empties only once every
     // boss is completed, skipped, or a fresh corpse.
+    // A boss whose corpse lies there is done for the anchors that wait for him.
+    auto const isDone = [&](DungeonBossInfo const& b) {
+        if (AnchorDoneByEncounterMask(b, completedMask) || DcAnchorDoneByInstanceScript(b, inst))
+            return true;
+        BossLiveState const st = LookupLive(liveness, b.entry);
+        return st.present && !st.alive;
+    };
+    // The first anchor that is left out because a boss it needs dead still stands.
+    DungeonBossInfo const* shut = nullptr;
     auto buildCands = [&]() {
+    shut = nullptr;
     std::vector<DungeonBossInfo> cands;
     for (DungeonBossInfo const& info : bosses)
     {
@@ -254,6 +264,14 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
         BossLiveState const state = LookupLive(liveness, info.entry);
         if (state.present && !state.alive)
             continue;  // corpse — transient, will flip to completed
+
+        // Not there yet: the script calls it only when others are dead (needsDead).
+        if (!AnchorNeedsStanding(info, bosses, isDone).empty())
+        {
+            if (!shut)
+                shut = &info;
+            continue;
+        }
 
         cands.push_back(info);
     }
@@ -327,6 +345,26 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
     }
     else if (cands.empty() && finalSweep())
         cands = buildCands();
+
+    // Nothing open is left and somebody still holds the rest shut: say who, once.
+    if (cands.empty() && shut && DcRun::Of(context).enabled)
+    {
+        std::vector<uint32> standing;
+        std::string names;
+        for (DungeonBossInfo const* b : AnchorNeedsStanding(*shut, bosses, isDone))
+        {
+            standing.push_back(b->entry);
+            names += (names.empty() ? "" : ", ") + b->name;
+        }
+        if (standing != DcRun::Of(context).saidStanding)
+        {
+            DcRun::Of(context).saidStanding = standing;
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] {} is not walked to: {} still stand(s), and he comes only when "
+                     "they are dead",
+                     bot->GetName(), shut->name, names);
+        }
+    }
 
     uint32 const stickyEntry = AI_VALUE(uint32, DcKey::StickyBoss);
 

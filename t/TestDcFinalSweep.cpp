@@ -306,3 +306,74 @@ TEST(DcFinalSweepTest, TheTerminalPathRunsTheSweepBeforeItEndsTheRun)
     EXPECT_LT(decide, firstEmpty);
     EXPECT_LT(keep, firstEmpty);
 }
+
+// ---- a boss who comes only when others are dead ----------------------------------
+//
+// Molten Core: Majordomo is summoned when seven bosses are dead. With one of them
+// passed, the raid was walked to a Majordomo who was not there, and the sweep, which
+// waits for an empty list, never began.
+namespace
+{
+    constexpr uint32 LUCIFRON = 12118, GARR = 12057, GEDDON = 12056, MAJORDOMO = 12018;
+
+    std::vector<DungeonBossInfo> Core()
+    {
+        DungeonBossInfo majordomo = Boss(MAJORDOMO, 40, 8);
+        majordomo.doneBossStateIndex = 8;
+        majordomo.needsDead = {GARR, GEDDON};
+        // Listed first on purpose: the choice must not lean on the order.
+        return {majordomo, Boss(LUCIFRON, 0), Boss(GARR, 3), Boss(GEDDON, 5)};
+    }
+
+    std::vector<uint32> Standing(uint32 mask, std::unordered_set<uint32> corpses = {})
+    {
+        std::vector<DungeonBossInfo> const bosses = Core();
+        std::vector<uint32> out;
+        for (DungeonBossInfo const* b :
+             AnchorNeedsStanding(bosses[0], bosses, [&](DungeonBossInfo const& x) {
+                 return AnchorDoneByEncounterMask(x, mask) || corpses.count(x.entry) != 0;
+             }))
+            out.push_back(b->entry);
+        return out;
+    }
+}
+
+TEST(DcFinalSweepTest, ABossWhoNeedsOthersDeadIsShutUntilTheyAre)
+{
+    EXPECT_EQ(Standing(Mask({0})), (std::vector<uint32>{GARR, GEDDON}));
+    EXPECT_EQ(Standing(Mask({0, 5})), (std::vector<uint32>{GARR}));
+    EXPECT_TRUE(Standing(Mask({3, 5})).empty());
+    // The last of them lies dead and his bit is not set yet: open, not "all cleared".
+    EXPECT_TRUE(Standing(Mask({5}), {GARR}).empty());
+}
+
+TEST(DcFinalSweepTest, ANeededBossWhoIsNotOnTheListHoldsNobodyShut)
+{
+    std::vector<DungeonBossInfo> bosses = Core();
+    bosses[0].needsDead.push_back(424242);
+    EXPECT_TRUE(AnchorNeedsStanding(bosses[0], bosses, [&](DungeonBossInfo const& b) {
+                    return AnchorDoneByEncounterMask(b, Mask({3, 5}));
+                }).empty());
+}
+
+TEST(DcFinalSweepTest, TheSweepTakesThePassedBossAndSpendsNothingOnTheShutOne)
+{
+    DcFinalSweep::State st;
+    for (uint32 i = 1; i <= DcFinalSweep::kMaxAttemptsPerBoss; ++i)
+    {
+        auto const d = RunSweep(Core(), Mask({0, 5}), st);
+        ASSERT_EQ(d.outcome, DcFinalSweep::Outcome::Sweep);
+        EXPECT_EQ(d.target, GARR);
+    }
+    // His tries are spent: the sweep ends and does not turn to Majordomo instead.
+    EXPECT_EQ(RunSweep(Core(), Mask({0, 5}), st).outcome, DcFinalSweep::Outcome::BudgetSpent);
+    EXPECT_EQ(st.attempts.count(MAJORDOMO), 0u);
+}
+
+TEST(DcFinalSweepTest, OnceTheNeededAreDeadTheShutOneIsSweptLikeAnyOther)
+{
+    DcFinalSweep::State st;
+    auto const d = RunSweep(Core(), Mask({0, 3, 5}), st);
+    ASSERT_EQ(d.outcome, DcFinalSweep::Outcome::Sweep);
+    EXPECT_EQ(d.target, MAJORDOMO);
+}
