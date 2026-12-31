@@ -1075,3 +1075,10 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 
 # Test-only watchdog replay fixtures under t/fixtures/watchdog_replay are compiled
 # through mod-dungeon-clear.cmake; never collected as runtime module sources.
+
+# New files added: Data/Events/ZulGurubEvents.cpp,
+#   Data/Events/TempleOfAhnQirajEvents.cpp, t/TestClassicRaids.cpp
+#   (The two classic raid bosses with no creature spawn row, so BossSpawnIndex
+#    dropped them: Zul'Gurub's High Priestess Arlokk, summoned by the Gong of
+#    Bethekk, and Temple of Ahn'Qiraj's Ouro, summoned when a player reaches his
+#    mound. Each gets a boss anchor on its trigger plus a repeatable event.)
