@@ -2457,6 +2457,22 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
             }
         }
     }
+    // AN OFFER NOBODY CAN TAKE UP BLOCKS THE BODY ALL THE SAME. A usable one was taken
+    // above, so one that still stands belongs to a caster who has died or is fighting.
+    // It has no end of its own (the core drops it only at the next death), and our cast
+    // would do nothing while it stands. Clear it now that we can pay for the cast that
+    // replaces it. Not while the body is being teleported: then the offer was already
+    // accepted, and the core reads the health to restore from it on arrival.
+    if (target->isResurrectRequested())
+    {
+        if (target->IsBeingTeleported())
+            return true;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] rez party: {} has a resurrect offer standing that nobody can take "
+                 "up (its caster is dead, gone or in combat) — clearing it for our own cast",
+                 bot->GetName(), target->GetName());
+        target->clearResurrectRequestData();
+    }
     DcMovement::StopBot(bot, DcMovement::Stop::Soft);
     // The one prerequisite the stock action carried that a direct cast would
     // otherwise drop: a druid's feral forms are CAN_ONLY_CAST_SHAPESHIFT_SPELLS, so

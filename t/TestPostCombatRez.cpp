@@ -874,6 +874,35 @@ TEST(DcRezDecisionTest, TheRezRungLooksForAStandingOfferBeforeItPaysForACast)
     EXPECT_LT(mana, cast);
 }
 
+// An offer nobody can take up (its caster died, or is fighting) blocks the body all the
+// same, so the rung clears it, and only once it can pay for the cast that replaces it: a
+// fighting caster's offer may become usable while the rezzer still drinks. Never while
+// the body is being teleported: that offer was already accepted, and the core reads the
+// health to restore from it on arrival.
+TEST(DcRezDecisionTest, TheRezRungClearsAnUnusableOfferRightBeforeItsOwnCast)
+{
+    std::string const src = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Action/DcFollowerActions.cpp"));
+    std::size_t const begin = src.find("bool DungeonClearRezPartyAction::Execute");
+    ASSERT_NE(begin, std::string::npos);
+    std::string const body = src.substr(begin, src.find("\n}", begin) - begin);
+
+    std::size_t const mana = body.find("CalcPowerCost(");
+    std::size_t const stands = body.find("if (target->isResurrectRequested())");
+    std::size_t const teleport = body.find("target->IsBeingTeleported()");
+    std::size_t const clear = body.find("target->clearResurrectRequestData()");
+    std::size_t const cast = body.find("botAI->CastSpell(rezAction, target)");
+    ASSERT_NE(mana, std::string::npos);
+    ASSERT_NE(stands, std::string::npos);
+    ASSERT_NE(teleport, std::string::npos);
+    ASSERT_NE(clear, std::string::npos);
+    ASSERT_NE(cast, std::string::npos);
+    EXPECT_LT(mana, stands);
+    EXPECT_LT(stands, teleport);
+    EXPECT_LT(teleport, clear);
+    EXPECT_LT(clear, cast);
+}
+
 // ---- the clocks across the millisecond timer wrap ---------------------------------
 //
 // getMSTime() is a 32-bit millisecond counter that wraps about every 49.7 days of
