@@ -51,6 +51,7 @@ Required by ruleset on `quadseven/prod`: `Grug - Chief` and `Grug - Elder`. Noth
 - The `tests.yml` filter and the `t/run_tests.sh` filter both list suites by name. A per-dungeon suite that matches neither pattern is skipped silently, so name it or add it to the filter.
 - `tests.yml` pins core and mod-playerbots in two matrix legs. Move both legs when the deployed pins move.
 - Sources are globbed at configure time. After adding or removing a `.cpp`, touch `CMakeLists.txt` to force a re-glob.
+- Tests are not globbed. `mod-dungeon-clear.cmake` lists each `t/Test*.cpp` by name, and a file missing there is never built, while CI stays green. Add its line, and read its suite name in the job log.
 - Tunables are read through `DcSettings`, decision cores use no RNG primitives, and code must build under MSVC. The three lints above enforce these.
 - `.gitattributes` forces LF.
 
