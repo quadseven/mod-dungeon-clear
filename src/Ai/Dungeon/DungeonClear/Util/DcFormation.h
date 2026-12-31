@@ -129,6 +129,22 @@ namespace DcFormation
         return now < ordered - 0.5f || now > ordered + 2.0f;
     }
 
+    // How far a raid's camp stays from a pack that is not pulled: the tight ring, the yard
+    // of a slot, and out of sight. The plain setting is measured for five.
+    inline float CampClearOf(bool raid, float setting)
+    {
+        return raid ? std::max(setting, kRaidOutOfSightYd + 1.0f + kRaidTightRingYd) : setting;
+    }
+
+    // Whether an enemy stands on the floor of a camp. In a raid the height is taken from
+    // the camp itself and a slope is no floor: a pack in a hollow left out thirty imps ten
+    // yards above it, and the camp for it lay 26 yards from them.
+    inline bool OnCampFloor(bool raid, float enemyZ, float targetZ, float campZ, float level)
+    {
+        return raid ? std::abs(enemyZ - campZ) <= DcRestFloorDecision::kRaidCrowdHeight
+                    : std::abs(enemyZ - targetZ) <= level;
+    }
+
     // Deterministic slot offset on a ring: golden-angle direction from the
     // seed, ring radius plus up to 1yd of seeded variance so a ring reads as a
     // loose arc, not a drill formation.

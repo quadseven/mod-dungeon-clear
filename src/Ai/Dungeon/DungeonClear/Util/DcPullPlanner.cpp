@@ -1249,6 +1249,8 @@ std::optional<Position> DcPullPlanner::ComputeSafeCamp(PlayerbotAI* botAI, Unit*
     if (!bot)
         return std::nullopt;
     AiObjectContext* ctx = botAI->GetAiObjectContext();
+    bool const raid = bot->GetMap() && bot->GetMap()->IsRaid();
+    safeRadius = DcFormation::CampClearOf(raid, safeRadius);
 
     // Grouping radius: hostiles this close to the pulled target are its own
     // packmates — they come along to camp anyway, so they don't count against
@@ -1347,19 +1349,23 @@ std::optional<Position> DcPullPlanner::ComputeSafeCamp(PlayerbotAI* botAI, Unit*
         // On another floor (a pack on a ledge/ramp directly above or below): it
         // can't aggro the camp fight, so it must not push the camp farther back.
         // Same height gate the Dynamic decision and the corridor scans use, so
-        // placement and classification agree about what "near" means in 3D.
-        if (std::fabs(u->GetPositionZ() - target->GetPositionZ()) > DC_Z_LEVEL_TOLERANCE)
+        // placement and classification agree about what "near" means in 3D. A raid asks
+        // it of each camp instead, in clearanceAt.
+        if (!raid && !DcFormation::OnCampFloor(false, u->GetPositionZ(), target->GetPositionZ(),
+                                               0.0f, DC_Z_LEVEL_TOLERANCE))
             continue;
         if (u->GetExactDist2d(target) <= kPackRadius)
             continue;  // packmate — fought regardless of where camp sits
         others.push_back(u);
     }
 
-    auto clearanceAt = [&others](Position const& p) -> float
+    auto clearanceAt = [&others, raid](Position const& p) -> float
     {
         float nearest = std::numeric_limits<float>::max();
         for (Unit* u : others)
-            nearest = std::min(nearest, p.GetExactDist2d(u));
+            if (!raid || DcFormation::OnCampFloor(true, u->GetPositionZ(), 0.0f,
+                                                  p.GetPositionZ(), 0.0f))
+                nearest = std::min(nearest, p.GetExactDist2d(u));
         return nearest;
     };
 

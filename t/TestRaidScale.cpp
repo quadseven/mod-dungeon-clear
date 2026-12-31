@@ -378,6 +378,27 @@ TEST(DcRingBesideCrowdTest, ARingThatIsTightAlreadyIsNotWidened)
     EXPECT_FLOAT_EQ(DcFormation::RingBesideCrowd(kThirtyImps, 998.6f, -881.0f, -166.6f, 2.0f), 2.0f);
 }
 
+// The pack in the hollow, the camp its pull took, and the imp up the slope beside it.
+TEST(DcRingBesideCrowdTest, ARaidsCampSeesThePackUpTheSlope)
+{
+    float const hollow = -171.9f, camp = -165.2f, imp = -160.9f, level = 5.0f;
+    EXPECT_TRUE(DcFormation::OnCampFloor(true, imp, hollow, camp, level));
+    EXPECT_FALSE(DcFormation::OnCampFloor(true, imp, hollow, imp - 20.0f, level));
+    // Five go by the pulled pack's floor, as before.
+    EXPECT_FALSE(DcFormation::OnCampFloor(false, imp, hollow, camp, level));
+    EXPECT_TRUE(DcFormation::OnCampFloor(false, hollow + 4.0f, hollow, camp, level));
+}
+
+TEST(DcRingBesideCrowdTest, ARaidsCampLeavesRoomForItsRing)
+{
+    float const setting = 25.0f;
+    EXPECT_FLOAT_EQ(DcFormation::CampClearOf(false, setting), setting);
+    float const raid = DcFormation::CampClearOf(true, setting);
+    EXPECT_GT(raid, std::hypot(1026.3f - 1007.5f, -889.1f + 871.7f));  // that camp is refused
+    EXPECT_GE(raid - DcFormation::kRaidTightRingYd - 1.0f, DcFormation::kRaidOutOfSightYd);
+    EXPECT_FLOAT_EQ(DcFormation::CampClearOf(true, 40.0f), 40.0f);
+}
+
 // Both places a member is sent to ask the rule: the follow ring and the camp slot.
 TEST(DcRingBesideCrowdTest, TheFollowRingAndTheCampSlotAskTheRule)
 {
