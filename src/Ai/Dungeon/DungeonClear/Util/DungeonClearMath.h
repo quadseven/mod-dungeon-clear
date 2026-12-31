@@ -423,9 +423,14 @@ namespace DungeonClearMath
     // walk in on, and that choice stands; only an aggro nobody sized is answered.
     // A boss (or his summoned add) among the attackers is never dragged: that is
     // the at-boss path's engagement, and scripted bosses misbehave when camp-dragged.
-    // True only for: in combat, phase Idle, bool off, no verdict, sweep map, no boss.
+    // `raidCrowdNear` (DcRestFloorDecision::RaidCrowdNear) asks for the same drag on any
+    // map, verdict or not: beside a crowd a walk-in brings the crowd, and a pack held
+    // out of aggro leaves a verdict standing while the bool is off.
+    // True only for: in combat, phase Idle, bool off, no boss, and either a crowd near a
+    // raid, or a sweep map with no verdict.
     bool ShouldAdvanceUnclassifiedAggro(bool inCombat, bool phaseIdle, bool modeOn,
-                                        bool hasVerdict, bool sweepMap, bool bossInFight);
+                                        bool hasVerdict, bool sweepMap, bool bossInFight,
+                                        bool raidCrowdNear = false);
 
     // Dynamic-verdict drop grace gate (pure). A standing Leeroy/Advanced verdict
     // must survive a TRANSIENT no-target read (door veto flicker, long-path cache

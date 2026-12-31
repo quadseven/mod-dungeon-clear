@@ -121,6 +121,17 @@ namespace DcSmartRestDecision
     //                otherwise release only when NO member is BelowRelease.
     // Empty member list never latches.
     Result Decide(Inputs const& in, std::vector<Member> const& members);
+
+    // BETWEEN RESTS THE PARTY PUSHES ON, EXCEPT WHILE A RAID HOLDS A PACK. That hold ends
+    // only when the raid has reached its bars (DcRestFloorDecision::RaidSizeHoldMana/Hp),
+    // far over the triggers above, so with the latch released nobody would drink up to
+    // them and the raid would stand there without an end. `heldBar` is the member's bar
+    // while the hold stands, 0 without one.
+    //
+    // What a member rests up to, 0 for nothing, and whether food and drink are let
+    // through for it now. The two must agree: a target behind a closed door is no rest.
+    std::uint32_t RestTargetPct(bool latched, float heldBar);
+    bool MayRest(bool latched, float pct, float heldBar);
 }
 
 #endif  // _PLAYERBOT_DCSMARTRESTDECISION_H

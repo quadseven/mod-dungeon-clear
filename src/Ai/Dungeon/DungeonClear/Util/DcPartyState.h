@@ -166,6 +166,10 @@ public:
     // `context` is the leader's.
     static bool RaidSizeHold(Player* bot, AiObjectContext* context);
 
+    // The bar `member` rests up to while that hold stands, mana or health; 0 without a
+    // hold, and for the mana of a member that does not wait on mana.
+    static float RaidSizeHoldBar(Player* member, Player* leader, bool mana);
+
     // Whether `member` holds a drink it is old enough to use. A member with no
     // PlayerbotAI is a real player, whose client drinks, so the answer is yes.
     // Shared by the gate's floors and the needs-drink trigger so both agree.

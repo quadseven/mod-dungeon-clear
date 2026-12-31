@@ -246,6 +246,7 @@ TEST(DcPullDecision, AHeldPackIsReCheckedOnTheThrottle)
 // ---------------------------------------------------------------------------
 
 #include "Ai/Dungeon/DungeonClear/DcPullContext.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRestFloorDecision.h"
 
 TEST(DcPullSafetyRelease, SafetyReleaseKeepsAReturningDrag)
 {
@@ -440,6 +441,17 @@ TEST(DcPullScoutAggro, ResetClearsStamp)
     pull.scoutAggroMs = 10000u;
     pull.Reset();
     EXPECT_FALSE(pull.ScoutAggroHolding(10001u, 2000u));
+}
+
+// The clock a raid's count of the crowd hangs on: asked as the leader meets something,
+// and ten seconds into the same fight no longer.
+TEST(DcPullScoutAggro, ARaidAsksForTheCrowdOnlyAsItMeetsSomething)
+{
+    DcPullContext pull;
+    pull.scoutAggroMs = 10000u;
+    using DcRestFloorDecision::RaidCrowdNear;
+    EXPECT_TRUE(RaidCrowdNear(true, pull.ScoutAggroHolding(10500u, 2000u), 57));
+    EXPECT_FALSE(RaidCrowdNear(true, pull.ScoutAggroHolding(20000u, 2000u), 57));
 }
 
 // DcPullContext::AnchoredCampFight — which camp fights keep the camp leashes.

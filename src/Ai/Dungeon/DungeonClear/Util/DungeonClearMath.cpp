@@ -253,14 +253,19 @@ bool DungeonClearMath::ShouldReleaseStandingPull(bool effectiveOn, bool standing
 
 bool DungeonClearMath::ShouldAdvanceUnclassifiedAggro(bool inCombat, bool phaseIdle,
                                                       bool modeOn, bool hasVerdict,
-                                                      bool sweepMap, bool bossInFight)
+                                                      bool sweepMap, bool bossInFight,
+                                                      bool raidCrowdNear)
 {
     if (!inCombat || !phaseIdle)
         return false;             // not an aggro taken while scouting
-    if (modeOn || hasVerdict)
-        return false;             // the pull owns it / the classifier already chose
+    if (modeOn)
+        return false;             // the pull owns it
     if (bossInFight)
         return false;             // the at-boss path owns a boss engagement
+    if (raidCrowdNear)
+        return true;              // fought here, the crowd joins
+    if (hasVerdict)
+        return false;             // the classifier already chose
     return sweepMap;              // elsewhere an unplanned aggro is a lone patrol
 }
 
