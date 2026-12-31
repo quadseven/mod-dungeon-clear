@@ -252,4 +252,9 @@ namespace DcRestFloorDecision
     {
         return size == PullSize::Wait || size == PullSize::TooBig;
     }
+
+    bool RaidCrowdNear(bool raid, bool justMet, unsigned thirdsAround)
+    {
+        return raid && justMet && thirdsAround > kRaidPackThirds;
+    }
 }

@@ -35,6 +35,7 @@
 #include <vector>
 #include "AttackersValue.h"
 #include "CellImpl.h"
+#include "CombatManager.h"
 #include "Creature.h"
 #include "CreatureGroups.h"
 #include "GameObject.h"
@@ -728,6 +729,30 @@ bool DcPullPlanner::ClassifyPullAdvanced(PlayerbotAI* botAI, Unit* target,
     }
     return advanced;
 }
+
+// The weight, in thirds of an elite, of every living hostile around a raid's leader
+// that is not fighting yet. See DcRestFloorDecision::RaidCrowdNear.
+static uint32 RaidCrowdThirds(Player* bot)
+{
+    float const yards = DcRestFloorDecision::kRaidCrowdYards;
+    std::list<Creature*> nearby;
+    Acore::AnyUnitInObjectRangeCheck check(bot, yards);
+    Acore::CreatureListSearcher<Acore::AnyUnitInObjectRangeCheck> searcher(bot, nearby, check);
+    Cell::VisitObjects(bot, searcher, yards);
+    uint32 thirds = 0;
+    for (Creature* c : nearby)
+    {
+        if (!c || !c->IsAlive() || c->IsInCombat() || !bot->IsHostileTo(c) || c->IsCritter() ||
+            c->IsTotem() || DcEngageGeometry::IsDisplayedDead(c) ||
+            bot->GetExactDist2d(c) > yards ||
+            std::abs(bot->GetPositionZ() - c->GetPositionZ()) >
+                DcRestFloorDecision::kRaidCrowdHeight)
+            continue;
+        thirds += c->isElite() ? 3u : 1u;
+    }
+    return thirds;
+}
+
 void DcPullPlanner::UpdateDynamicPullMode(PlayerbotAI* botAI, AiObjectContext* context)
 {
     if (!botAI || !context)
@@ -852,10 +877,25 @@ void DcPullPlanner::UpdateDynamicPullMode(PlayerbotAI* botAI, AiObjectContext* c
                 bot->GetExactDist2d(a) < bot->GetExactDist2d(aggressor))
                 aggressor = a;
         }
+        // A raid counts the crowd around it in the first moment of a fight that began
+        // with the mode off, never later. At the flag itself the leader has no attacker
+        // yet, only a combat reference, so a boss he has just met is looked for there.
+        bool const raid = bot->GetMap() && bot->GetMap()->IsRaid();
+        bool const justMet = pull.ScoutAggroHolding(getMSTime(), DC_PULL_SCOUT_AGGRO_HOLD_MS);
+        uint32 crowdThirds = 0;
+        if (raid && justMet && !curBool && !bossInFight)
+        {
+            bool bossMet = false;
+            for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
+                bossMet = bossMet || isBoss(ref->GetOther(bot));
+            if (!bossMet)
+                crowdThirds = RaidCrowdThirds(bot);
+        }
+        bool const crowdNear = DcRestFloorDecision::RaidCrowdNear(raid, justMet, crowdThirds);
         if (DungeonClearMath::ShouldAdvanceUnclassifiedAggro(
                 /*inCombat*/ true, /*phaseIdle*/ true, curBool,
                 pull.decision != DcPullDecisionCode::None,
-                DcEngageGeometry::EnRouteSweepApplies(bot), bossInFight))
+                DcEngageGeometry::EnRouteSweepApplies(bot), bossInFight, crowdNear))
         {
             pull.decisionTarget      = aggressor ? aggressor->GetGUID() : ObjectGuid::Empty;
             pull.decisionTargetEntry = aggressor ? aggressor->GetEntry() : 0u;
@@ -864,12 +904,14 @@ void DcPullPlanner::UpdateDynamicPullMode(PlayerbotAI* botAI, AiObjectContext* c
             ++pull.decisionSeq;
             pull.predictedThirds = 0;
             pull.predictedCount  = 0;
-            DC_PULL_INFO("[DC:{}] dynamic: unclassified aggro on a sweep map — {} (entry {}) "
-                         "at {:.1f}yd bit the scout leg with no verdict -> ADVANCED, the "
-                         "maneuver drags it to a fresh camp", bot->GetName(),
+            DC_PULL_INFO("[DC:{}] dynamic: {} — {} (entry {}) at {:.1f}yd bit the scout leg "
+                         "({}/3 stand around) -> ADVANCED, the maneuver drags it to a "
+                         "fresh camp", bot->GetName(),
+                         crowdNear ? "aggro beside a crowd in a raid"
+                                   : "unclassified aggro on a sweep map",
                          aggressor ? aggressor->GetName() : std::string("-"),
                          aggressor ? aggressor->GetEntry() : 0u,
-                         aggressor ? bot->GetExactDist2d(aggressor) : 0.0f);
+                         aggressor ? bot->GetExactDist2d(aggressor) : 0.0f, crowdThirds);
             apply(true, DcPullDecisionCode::Advanced);
         }
         return;
