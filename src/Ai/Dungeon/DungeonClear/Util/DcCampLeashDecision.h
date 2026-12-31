@@ -6,7 +6,10 @@
 #ifndef _PLAYERBOT_DCCAMPLEASHDECISION_H
 #define _PLAYERBOT_DCCAMPLEASHDECISION_H
 
+#include <algorithm>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 #include "Define.h"
 
@@ -25,11 +28,16 @@
 // does NOT have is a scripted stage's ways out, so they are here:
 //   * PROGRESS. An enemy that keeps its distance can neither come nor be reached.
 //     When the enemies have lost no health for a while, the leash falls for the REST
-//     of this fight. For one tick only, the tank would go to and fro. An enemy that is
-//     still walking up to the camp counts as progress: it is slow, not out of reach.
+//     of this fight. For one tick only, the tank would go to and fro. Health is
+//     compared enemy by enemy: a follower's death takes its attackers off the party
+//     for a moment, and that is no blow struck. An enemy that is still walking up to
+//     the camp counts as progress: it is slow, not out of reach.
 //   * A FOLLOWER IN TROUBLE. The followers are free. An enemy that beats one of them
 //     where the tank cannot reach it from the camp lets the tank go for as long as it
 //     does, and for good once that has happened too often.
+//   * TO AND FRO. A tank that is called home again and again hits nobody and holds
+//     nobody. Back at the camp it is given an enemy that is there; when it strays all
+//     the same, too often, the leash falls.
 //   * TIME. However the fight goes, the leash has an end.
 //
 // It binds only a tank that ARRIVED at this camp in this pull: the phase can outlive
@@ -49,31 +57,43 @@ namespace DcCampLeash
     inline constexpr uint32 GAP_MS = 5000;
     // How far past the leash a tank standing on its edge still hits.
     inline constexpr float REACH = 5.0f;
-    // The nearest enemy came this much closer to the camp than ever before: it is coming.
+    // An enemy out of reach came this much closer to the camp than ever before: it is
+    // coming.
     inline constexpr float CLOSING_STEP = 1.0f;
     // An enemy this close to its victim is beating it, not casting at it.
     inline constexpr float BEATING_RANGE = 8.0f;
     // After this many separate rescues the fight has moved: let it be where it is.
     inline constexpr uint32 MAX_RESCUES = 3;
+    // Walks home in one fight. At its worst, out and back takes little more than a
+    // second, so this is about as long as STALL_MS.
+    inline constexpr uint32 MAX_RECALLS = 8;
+
+    struct Foe
+    {
+        uint64 id = 0;
+        float  hpPct = 0.0f;      // 0 = dead
+        float  toCamp = 0.0f;     // yards; in State the closest it has been
+        bool   attacks = false;   // in combat with the party or a pet on this tick
+    };
 
     struct State
     {
         bool   armed = false;
         bool   rescuing = false;
         uint32 rescues = 0;
+        uint32 recalls = 0;
         uint32 armedMs = 0;
         uint32 tickMs = 0;
         uint32 progressMs = 0;
-        float  hpSum = 0.0f;
-        float  nearestBest = 0.0f;  // since the last health lost; 0 = not measured yet
+        std::vector<Foe> foes;      // everyone who has fought us here, as last seen
     };
 
     struct Inputs
     {
         uint32 nowMs = 0;
-        bool   anyEnemy = false;        // somebody living attacks the party or its pets
-        float  hpSum = 0.0f;            // their summed health percent, each counted once
-        float  nearest = 0.0f;          // the nearest of them, in yards from the camp
+        // Whoever is in combat with the party or its pets, and everyone of State::foes who can
+        // still be found, attacking or not, dead or alive. Each once.
+        std::vector<Foe> foes;
         bool   followerBeaten = false;  // BeatsOutOfReach is true for one of them
     };
 
@@ -84,6 +104,7 @@ namespace DcCampLeash
         Yield,        // it does not apply this tick, and stays armed
         FellStalled,  // it fell on this tick, for the rest of the fight
         FellRescues,
+        FellRecalls,
         FellTime,
         FellGap,
     };
@@ -106,7 +127,7 @@ namespace DcCampLeash
     }
 
     // Unsigned subtraction throughout, so the clock may wrap.
-    inline Verdict Step(State& s, Inputs const& in)
+    inline Verdict Step(State& s, Inputs const& in, float leash)
     {
         if (!s.armed)
             return Verdict::Off;
@@ -124,21 +145,31 @@ namespace DcCampLeash
         if (in.nowMs - s.armedMs > MAX_MS)
             return fall(Verdict::FellTime);
 
-        // Only health LOST is progress. An enemy that joins raises the sum; that is a
-        // new mark to measure from, not a sign that anyone is being hit.
-        if (in.hpSum < s.hpSum - 0.01f)
+        // Only an enemy seen before can show progress: a joiner, or one that comes back
+        // to the list, is a new mark to measure from.
+        bool anyAttacks = false;
+        std::vector<Foe> seen;
+        seen.reserve(in.foes.size());
+        for (Foe foe : in.foes)
         {
-            s.progressMs = in.nowMs;
-            s.nearestBest = 0.0f;
+            anyAttacks = anyAttacks || foe.attacks;
+            auto const old = std::find_if(s.foes.begin(), s.foes.end(),
+                                          [&foe](Foe const& f) { return f.id == foe.id; });
+            if (old != s.foes.end())
+            {
+                bool const closing =
+                    foe.toCamp > leash + REACH && foe.toCamp < old->toCamp - CLOSING_STEP;
+                if (foe.hpPct < old->hpPct - 0.01f || closing)
+                    s.progressMs = in.nowMs;
+                // The mark moves only with a step that counts, so that the small steps
+                // of a slow walker add up.
+                if (!closing)
+                    foe.toCamp = old->toCamp;
+            }
+            if (foe.hpPct > 0.0f)
+                seen.push_back(foe);
         }
-        s.hpSum = in.hpSum;
-        if (in.anyEnemy && s.nearestBest <= 0.0f)
-            s.nearestBest = in.nearest;
-        else if (in.anyEnemy && in.nearest < s.nearestBest - CLOSING_STEP)
-        {
-            s.progressMs = in.nowMs;
-            s.nearestBest = in.nearest;
-        }
+        s.foes = std::move(seen);
         if (in.nowMs - s.progressMs > STALL_MS)
             return fall(Verdict::FellStalled);
 
@@ -152,7 +183,29 @@ namespace DcCampLeash
         s.rescuing = false;
 
         // Nobody fights us: there is nothing to hold a tank for.
-        return in.anyEnemy ? Verdict::Hold : Verdict::Yield;
+        return anyAttacks ? Verdict::Hold : Verdict::Yield;
+    }
+
+    // The tank strayed and is about to be called home. False: it has been too often, and
+    // the leash falls instead.
+    inline bool MayRecall(State& s)
+    {
+        if (++s.recalls <= MAX_RECALLS)
+            return true;
+        s = State{};
+        return false;
+    }
+
+    // Home again: the enemy to turn to, the nearest to the camp that a tank inside the
+    // leash can hit. 0 = none is there.
+    inline uint64 FoeAtHome(Inputs const& in, float leash)
+    {
+        Foe const* best = nullptr;
+        for (Foe const& foe : in.foes)
+            if (foe.attacks && foe.hpPct > 0.0f && foe.toCamp <= leash + REACH &&
+                (!best || foe.toCamp < best->toCamp))
+                best = &foe;
+        return best ? best->id : 0;
     }
 
     inline char const* Why(Verdict v)
@@ -161,6 +214,7 @@ namespace DcCampLeash
         {
             case Verdict::FellStalled: return "the enemies lost no health for too long";
             case Verdict::FellRescues: return "followers were beaten out of reach too often";
+            case Verdict::FellRecalls: return "the tank was called home too often";
             case Verdict::FellTime:    return "the fight outlasted it";
             case Verdict::FellGap:     return "the tank was out of the fight in between";
             default:                   return "";

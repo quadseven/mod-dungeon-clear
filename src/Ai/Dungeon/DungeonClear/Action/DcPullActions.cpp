@@ -2246,38 +2246,42 @@ namespace
                !pull.AnchoredCampFight() && DcEngageGeometry::EnRouteSweepApplies(bot);
     }
 
-    // What the camp leash asks about the fight: everyone who attacks a member of the
-    // party or a member's pet, each once.
-    DcCampLeash::Inputs DcReadCampFight(Player* bot, Position const& camp, uint32 now)
+    // What the camp leash asks about the fight: everyone in combat with a member of
+    // the party or a member's pet, and whoever did so before and is still to be found.
+    DcCampLeash::Inputs DcReadCampFight(Player* bot, Position const& camp,
+                                        DcCampLeash::State const& leash, uint32 now)
     {
         DcCampLeash::Inputs in;
         in.nowMs = now;
         GuidSet seen;
 
-        auto scan = [&](Unit const* victim, bool follower)
+        // Combat holders, not getAttackers(): that list has only those whose victim is
+        // this member, so an enemy that was tagged from afar and stands off can be
+        // missing from it, the very one that leads a tank away.
+        auto hold = [&](Unit* member)
         {
-            for (Unit* a : victim->getAttackers())
-            {
-                if (!a || !a->IsAlive())
-                    continue;
-                float const toCamp = a->GetExactDist(&camp);
-                if (!in.anyEnemy || toCamp < in.nearest)
-                    in.nearest = toCamp;
-                in.anyEnemy = true;
-                if (seen.insert(a->GetGUID()).second)
-                    in.hpSum += a->GetHealthPct();
-                if (follower &&
-                    DcCampLeash::BeatsOutOfReach(toCamp, a->GetExactDist(victim),
-                                                 DC_SCRIPTED_PULL_LEASH))
-                    in.followerBeaten = true;
-            }
+            std::vector<Unit*> holders;
+            DcTargeting::CollectCombatHolders(member, holders);
+            for (Unit* const u : holders)
+                if (u && u->IsAlive() && seen.insert(u->GetGUID()).second)
+                    in.foes.push_back({u->GetGUID().GetRawValue(), u->GetHealthPct(),
+                                       u->GetExactDist(&camp), true});
         };
-        // A pet is worth no rescue: it is often the pet that went out there.
         auto scanMember = [&](Player* p)
         {
-            scan(p, p != bot);
+            hold(p);
             if (Pet* const pet = p->GetPet())
-                scan(pet, false);
+                hold(pet);
+            // Who is BEATEN is a question about victims, so here the list is right. A
+            // pet is worth no rescue: it is often the pet that went out there.
+            if (p == bot)
+                return;
+            for (Unit* const a : p->getAttackers())
+                if (a && a->IsAlive() &&
+                    DcCampLeash::BeatsOutOfReach(a->GetExactDist(&camp),
+                                                 a->GetExactDist(p),
+                                                 DC_SCRIPTED_PULL_LEASH))
+                    in.followerBeaten = true;
         };
 
         scanMember(bot);
@@ -2291,6 +2295,16 @@ namespace
                     continue;
                 scanMember(member);
             }
+        }
+
+        for (DcCampLeash::Foe const& old : leash.foes)
+        {
+            ObjectGuid const guid(old.id);
+            if (seen.count(guid))
+                continue;
+            if (Unit* const u = ObjectAccessor::GetUnit(*bot, guid))
+                in.foes.push_back({old.id, u->IsAlive() ? u->GetHealthPct() : 0.0f,
+                                   u->GetExactDist(&camp), false});
         }
         return in;
     }
@@ -2487,11 +2501,13 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
     // terms of its own, because it has none of a stage's ways out of a standoff: see
     // DcCampLeashDecision.h.
     bool const ownLeash = pull.campLeash.armed && !pull.AnchoredCampFight();
+    DcCampLeash::Inputs campFight;
     if (ownLeash && phase == DcPullPhase::Engage)
     {
-        DcCampLeash::Inputs const in = DcReadCampFight(bot, camp, now);
+        campFight = DcReadCampFight(bot, camp, pull.campLeash, now);
         bool const wasRescuing = pull.campLeash.rescuing;
-        DcCampLeash::Verdict const v = DcCampLeash::Step(pull.campLeash, in);
+        DcCampLeash::Verdict const v = DcCampLeash::Step(pull.campLeash, campFight,
+                                                         DC_SCRIPTED_PULL_LEASH);
         if (v != DcCampLeash::Verdict::Hold)
         {
             if (!pull.campLeash.armed)
@@ -2528,6 +2544,14 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
         bool const inGroundEffect = DcInGroundEffect(context);
         if (!pull.scriptedRecall && toCamp > DC_SCRIPTED_PULL_LEASH && !inGroundEffect)
         {
+            if (ownLeash && !DcCampLeash::MayRecall(pull.campLeash))
+            {
+                DC_PULL_INFO("[DC:{}] camp-leash: fell {:.1f}yd from the camp, {} -> "
+                             "stock combat has the rest of this fight",
+                             bot->GetName(), toCamp,
+                             DcCampLeash::Why(DcCampLeash::Verdict::FellRecalls));
+                return false;
+            }
             pull.scriptedRecall = true;
             // Arm the ground ratchet at the distance the leash tripped at (see the
             // losing-ground check below).
@@ -2551,6 +2575,20 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
                 pull.scriptedRecall = false;
                 pull.scriptedRecallBest = 0.0f;
                 DcMovement::StopBot(bot, DcMovement::Stop::Soft);
+                // Turn to an enemy that is here, or the rotation goes back out after
+                // the one it was called away from.
+                if (uint64 const id = ownLeash
+                        ? DcCampLeash::FoeAtHome(campFight, DC_SCRIPTED_PULL_LEASH) : 0)
+                {
+                    // Not one that is held by a sheep or a trap: the blow would free it.
+                    Unit* const foe = ObjectAccessor::GetUnit(*bot, ObjectGuid(id));
+                    if (foe && !foe->HasBreakableByDamageCrowdControlAura())
+                    {
+                        bot->SetSelection(foe->GetGUID());
+                        context->GetValue<Unit*>(DcKey::Stock::CurrentTarget)->Set(foe);
+                        bot->Attack(foe, botAI->IsMelee(bot));
+                    }
+                }
                 DC_PULL_DEBUG("[DC:{}] {}: back on the camp ({:.1f}yd) -> "
                               "fighting", bot->GetName(), leashTag, toCamp);
                 return false;
