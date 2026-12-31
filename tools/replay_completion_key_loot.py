@@ -34,6 +34,7 @@ using uint32 = std::uint32_t;
 struct Event {};
 #include <algorithm>
 #include <map>
+#include <string>
 #include <vector>
 using ObjectGuid = unsigned;
 struct Player
@@ -47,7 +48,11 @@ struct Player
 struct PlayerbotAI {};
 namespace DcActionShared { constexpr char kReasonAllCleared[] = "cleared"; }
 unsigned disabled = 0;
-void DisableDungeonClear(PlayerbotAI*, char const*) { ++disabled; }
+std::string lastReason;
+void DisableDungeonClear(PlayerbotAI*, std::string const& reason) { ++disabled; lastReason = reason; }
+// What the run says it ends with; empty while a raid still has a boss to try.
+std::string completionReason = DcActionShared::kReasonAllCleared;
+std::string CompletionReason(PlayerbotAI*) { return completionReason; }
 PlayerbotAI* RunOwnerAI(Player*, PlayerbotAI* ai) { return ai; }
 struct DungeonClearDisableOnClearedAction
 {
@@ -189,6 +194,21 @@ int main()
     if (!action.Execute(Event{}) || disabled != 1)
     {
         std::cerr << "completion did not finish after the bounded loot handoff\n";
+        return 1;
+    }
+    assert(lastReason == DcActionShared::kReasonAllCleared);
+    // A raid whose sweep found a boss to try again goes on; one with nothing left to try
+    // ends with the names it was given, not with the all-cleared text.
+    completionReason = "";
+    if (action.Execute(Event{}) || disabled != 1)
+    {
+        std::cerr << "completion ended a raid that still had a boss to try\n";
+        return 1;
+    }
+    completionReason = "Still standing: Garr";
+    if (!action.Execute(Event{}) || disabled != 2 || lastReason != completionReason)
+    {
+        std::cerr << "completion did not say who still stands\n";
         return 1;
     }
 }
