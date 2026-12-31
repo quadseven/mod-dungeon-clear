@@ -6,6 +6,7 @@
 #include "gtest/gtest.h"
 
 #include "DcRezDecision.h"
+#include "DcSourceScan.h"
 
 using DcRezDecision::CanRezFromSpellbook;
 using DcRezDecision::Decide;
@@ -13,6 +14,7 @@ using DcRezDecision::Inputs;
 using DcRezDecision::MayReleaseSpirit;
 using DcRezDecision::Member;
 using DcRezDecision::Outcome;
+using DcRezDecision::PickStandingOffer;
 using DcRezDecision::Reason;
 using DcRezDecision::Result;
 
@@ -801,6 +803,104 @@ TEST(DcRezDecisionTest, ACasterHoldingItsStandingOfferStaysARezzerAfterTheSpellG
 TEST(DcRezDecisionTest, AClassThatCannotResurrectIsNeverARezzer)
 {
     EXPECT_FALSE(CanRezFromSpellbook(false, true, true));
+}
+
+// ---- a body that already holds a resurrect offer ------------------------------------
+//
+// The core gives a corpse one offer at a time: a second resurrection on it runs its full
+// cast, takes its full mana and does nothing. With two rez classes in the party the one
+// that is not elected can still raise through its own class strategy, so the offer on the
+// body may be anybody's. The elected rezzer takes a usable one instead of paying again.
+
+TEST(DcRezDecisionTest, ABodyWithoutAnOfferHasNoneToTake)
+{
+    EXPECT_EQ(PickStandingOffer({}), -1);
+}
+
+TEST(DcRezDecisionTest, TheRezzersOwnOfferIsTaken)
+{
+    EXPECT_EQ(PickStandingOffer({{/*isRezzer*/ true, /*isAlive*/ true, /*inCombat*/ false}}), 0);
+}
+
+TEST(DcRezDecisionTest, AnotherMembersOfferIsTaken)
+{
+    EXPECT_EQ(PickStandingOffer({{false, true, false}}), 0);
+}
+
+// Accepting puts the raised member where the caster stood.
+TEST(DcRezDecisionTest, AnOfferWhoseCasterDiedIsNotTaken)
+{
+    EXPECT_EQ(PickStandingOffer({{false, false, false}}), -1);
+}
+
+TEST(DcRezDecisionTest, AnOfferWhoseCasterIsInCombatIsNotTaken)
+{
+    EXPECT_EQ(PickStandingOffer({{false, true, true}}), -1);
+}
+
+TEST(DcRezDecisionTest, AnUnusableOfferDoesNotHideAUsableOne)
+{
+    EXPECT_EQ(PickStandingOffer({{false, false, false}, {false, true, true}, {false, true, false}}), 2);
+}
+
+// The rung only runs on a living rezzer that is out of combat, and took its own offer
+// without asking again before; that stays so.
+TEST(DcRezDecisionTest, TheRezzersOwnOfferIsTakenFirstAndUnconditionally)
+{
+    EXPECT_EQ(PickStandingOffer({{false, true, false}, {true, true, true}}), 1);
+}
+
+// The kernel is only worth something if the rung asks it BEFORE it waits on mana or
+// casts: a rezzer short of mana needs none to take an offer, and a cast on a body that
+// holds one is paid for nothing.
+TEST(DcRezDecisionTest, TheRezRungLooksForAStandingOfferBeforeItPaysForACast)
+{
+    std::string const src = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Action/DcFollowerActions.cpp"));
+    std::size_t const begin = src.find("bool DungeonClearRezPartyAction::Execute");
+    ASSERT_NE(begin, std::string::npos);
+    std::string const body = src.substr(begin, src.find("\n}", begin) - begin);
+
+    std::size_t const offer = body.find("DcRezRecovery::StandingOfferFrom(target, bot)");
+    std::size_t const accept = body.find("ResurectUsingRequestData()");
+    std::size_t const mana = body.find("CalcPowerCost(");
+    std::size_t const cast = body.find("botAI->CastSpell(rezAction, target)");
+    ASSERT_NE(offer, std::string::npos);
+    ASSERT_NE(accept, std::string::npos);
+    ASSERT_NE(mana, std::string::npos);
+    ASSERT_NE(cast, std::string::npos);
+    EXPECT_LT(offer, accept);
+    EXPECT_LT(accept, mana);
+    EXPECT_LT(mana, cast);
+}
+
+// An offer nobody can take up (its caster died, or is fighting) blocks the body all the
+// same, so the rung clears it, and only once it can pay for the cast that replaces it: a
+// fighting caster's offer may become usable while the rezzer still drinks. Never while
+// the body is being teleported: that offer was already accepted, and the core reads the
+// health to restore from it on arrival.
+TEST(DcRezDecisionTest, TheRezRungClearsAnUnusableOfferRightBeforeItsOwnCast)
+{
+    std::string const src = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Action/DcFollowerActions.cpp"));
+    std::size_t const begin = src.find("bool DungeonClearRezPartyAction::Execute");
+    ASSERT_NE(begin, std::string::npos);
+    std::string const body = src.substr(begin, src.find("\n}", begin) - begin);
+
+    std::size_t const mana = body.find("CalcPowerCost(");
+    std::size_t const stands = body.find("if (target->isResurrectRequested())");
+    std::size_t const teleport = body.find("target->IsBeingTeleported()");
+    std::size_t const clear = body.find("target->clearResurrectRequestData()");
+    std::size_t const cast = body.find("botAI->CastSpell(rezAction, target)");
+    ASSERT_NE(mana, std::string::npos);
+    ASSERT_NE(stands, std::string::npos);
+    ASSERT_NE(teleport, std::string::npos);
+    ASSERT_NE(clear, std::string::npos);
+    ASSERT_NE(cast, std::string::npos);
+    EXPECT_LT(mana, stands);
+    EXPECT_LT(stands, teleport);
+    EXPECT_LT(teleport, clear);
+    EXPECT_LT(clear, cast);
 }
 
 // ---- the clocks across the millisecond timer wrap ---------------------------------

@@ -479,9 +479,10 @@ public:
 // rung at 26.5 in particular — get the tick and the rezzer can afford the
 // cast; the recovery timeout in DcRezRecovery backstops a rezzer that never
 // manages it. The stock class-strategy pairing ("party member dead" -> class
-// rez at rel 40) acts as an independent backup; both converge safely because
-// the stock "party member to resurrect" value excludes targets with a pending
-// rez request or an in-flight rez cast.
+// rez at rel 40) acts as an independent backup. The stock "party member to
+// resurrect" value excludes targets with a pending rez request or an in-flight
+// rez cast; this rung takes up a pending offer of any usable caster before it
+// casts (DcRezRecovery::StandingOfferFrom), so neither pays for a second one.
 class DungeonClearRezPartyAction : public DcMovementAction
 {
 public:

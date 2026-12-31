@@ -2325,14 +2325,20 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
     // timeout disables the run.
     //
     // Accepting on the corpse's behalf is exactly what the client would have done,
-    // and this is the right rung to do it from: we are the caster, so the offer is
-    // ours, and we are already standing here every tick waiting on it.
-    if (target->isResurrectRequestedBy(bot->GetGUID()))
+    // and this is the right rung to do it from: we are already standing here every
+    // tick waiting on it.
+    //
+    // THE OFFER NEED NOT BE OURS. Another rez class in the party still raises through
+    // its own class strategy, and the core refuses a second offer while one stands: our
+    // cast would take its full mana and do nothing, over and over until the recovery
+    // budget ran out. So take whichever usable offer the body holds, and name its caster.
+    if (Player* const offerer = DcRezRecovery::StandingOfferFrom(target, bot))
     {
         LOG_INFO("playerbots.dungeonclear",
-                 "[DC:{}] rez party: {} has our resurrect offer standing — accepting it "
+                 "[DC:{}] rez party: {} has {} resurrect offer standing — accepting it "
                  "for them (a bot has no client to answer the prompt)",
-                 bot->GetName(), target->GetName());
+                 bot->GetName(), target->GetName(),
+                 offerer == bot ? std::string("our") : offerer->GetName() + "'s");
         target->ResurectUsingRequestData();
         return true;
     }
@@ -2450,6 +2456,22 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
                 return false;
             }
         }
+    }
+    // AN OFFER NOBODY CAN TAKE UP BLOCKS THE BODY ALL THE SAME. A usable one was taken
+    // above, so one that still stands belongs to a caster who has died or is fighting.
+    // It has no end of its own (the core drops it only at the next death), and our cast
+    // would do nothing while it stands. Clear it now that we can pay for the cast that
+    // replaces it. Not while the body is being teleported: then the offer was already
+    // accepted, and the core reads the health to restore from it on arrival.
+    if (target->isResurrectRequested())
+    {
+        if (target->IsBeingTeleported())
+            return true;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] rez party: {} has a resurrect offer standing that nobody can take "
+                 "up (its caster is dead, gone or in combat) — clearing it for our own cast",
+                 bot->GetName(), target->GetName());
+        target->clearResurrectRequestData();
     }
     DcMovement::StopBot(bot, DcMovement::Stop::Soft);
     // The one prerequisite the stock action carried that a direct cast would
