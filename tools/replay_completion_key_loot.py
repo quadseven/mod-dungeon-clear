@@ -71,9 +71,12 @@ owned_suffix = r'''
 '''
 bag_prefix = r'''
 struct Proto { unsigned BagFamily; };
-// True when the real bag-room line refuses the item.
-bool BagsRefuse(bool bagsFull, Proto const* proto)
+// True when the real bag-room line refuses the item. The corpse was opened
+// before unless the case says otherwise, so no roll waits on this bot.
+bool BagsRefuse(bool bagsFull, Proto const* proto, bool corpseOpened = true,
+                bool partyRolls = true, bool underThreshold = false)
 {
+    struct { bool is_underthreshold; } const item{underThreshold};
     for (int once = 0; once < 1; ++once)
     {
 '''
@@ -144,6 +147,17 @@ int main()
     }
     assert(BagsRefuse(true, &runecloth));
     assert(!BagsRefuse(false, &runecloth) && !BagsRefuse(false, &crescentKey));
+    // #201: the first opening of a corpse starts the group roll.
+    // Full bags do not refuse a piece the party rolls for on an unopened corpse.
+    Proto const bracers{0};
+    if (BagsRefuse(true, &bracers, false))
+    {
+        std::cerr << "full bags skipped a corpse whose piece was still to be rolled for\n";
+        return 1;
+    }
+    assert(BagsRefuse(true, &bracers, true));                // opened before
+    assert(BagsRefuse(true, &bracers, false, false));        // the party does not roll
+    assert(BagsRefuse(true, &bracers, false, true, true));   // under the threshold
     using namespace DcCompletionLoot;
     Inputs in;
     in.started = in.needsKey = in.chestPresent = true;
