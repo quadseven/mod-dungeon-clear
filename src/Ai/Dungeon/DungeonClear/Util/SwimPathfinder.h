@@ -56,8 +56,11 @@ namespace SwimPathfinder
     Result Build(Player* bot, G3D::Vector3 const& start, G3D::Vector3 const& goal);
 
     // The geometry-only route seam used by the live map adapter and route tests.
+    // `margin` is the lateral search allowance (default 192 yd); tests pass
+    // the old 96 yd value to reproduce the pre-fix search behaviour.
     Result BuildCore(G3D::Vector3 const& start, G3D::Vector3 const& goal,
-                     LineProbe const& lineClear, WaterProbe const& inWater);
+                     LineProbe const& lineClear, WaterProbe const& inWater,
+                     float margin = 192.0f);
 
     // Cheap gate: is there any water on the straight line between a and b?
     // Sampled, so it can miss a thin sliver, but a submerged tunnel is never

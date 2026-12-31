@@ -27,6 +27,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcOculusPlan.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSmartRest.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcWanderMuteDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearUtil.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 
@@ -392,10 +393,7 @@ float DungeonClearMultiplier::GetValue(Action* action)
 
     // Wander-style autonomous navigation (grind / rpg / travel). This is what
     // drives the bot around the world on its own.
-    bool const isWander =
-        name.find("grind") != std::string::npos ||
-        name.find("rpg") != std::string::npos ||
-        name == "travel" || name.find("travel ") != std::string::npos;
+    bool const isWander = DcWanderMute::IsWander(name);
 
     // Proactive engagement: the bot's OWN target-picking that walks it to a mob
     // and pulls (the grind strategy fires "attack anything"; the pull strategy
@@ -407,10 +405,20 @@ float DungeonClearMultiplier::GetValue(Action* action)
     // engage-trash/engage-boss actions, so the stock pickers must stay suppressed
     // whenever DC owns the bot — active OR paused. Reactive defense (a mob that
     // actually aggros the bot) is combat-engine and untouched here.
-    bool const isProactiveEngage =
-        name == "attack anything" ||
-        name == "move random" ||
-        name == "pull action" || name == "pull start" || name == "reach pull";
+    bool const isProactiveEngage = DcWanderMute::IsProactiveEngage(name);
+
+    // Every member of a run, leader and follower, active and paused. Followers never
+    // set `enabled`, so theirs is read from the run's owner, who may lie dead: the
+    // party waits for its tank to be raised. It ends with the run, and when the owner
+    // leaves the group or this instance. See DcWanderMuteDecision.h.
+    if (isWander || isProactiveEngage)
+    {
+        Player* const owner = DcLeaderSignal::FindRunOwner(bot);
+        PlayerbotAI* const ownerAI = owner ? GET_PLAYERBOT_AI(owner) : nullptr;
+        if (ownerAI && DcWanderMute::Mutes(name, DcWanderMute::RunOf(DcRun::Of(ownerAI).enabled,
+                                                                     DcRun::Of(ownerAI).paused)))
+            return 0.0f;
+    }
 
     // FOLLOWER in advanced-pull camp-hold. Followers never set `enabled`, so this
     // sits above the enabled gate below. In pull mode the party holds and

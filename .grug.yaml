@@ -1,0 +1,6 @@
+# The review bot does not read built files. testdeck/dist is built from
+# testdeck/web, which it does read, and the required check
+# "frontend (dist freshness)" rebuilds it and fails when one file differs.
+# So these files count as read. Name no other path here: none has such a check.
+corpus:
+  - "testdeck/dist/**"

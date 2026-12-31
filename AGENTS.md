@@ -281,6 +281,7 @@ Shared workflows: none. Every workflow here lives in this repo. The leak scan is
 
 ## Traps
 
+- Lookup test for a behavior criterion: a criterion that asks for a test reproducing an observed wipe or stall is not met by a registry or table lookup (`EXPECT_TRUE(RouteSweepRegistry::SweepsRoute(289))`), a synthetic scan, or no test at all, and Elder marks it `acceptance-criterion-unmet` (5 findings on 3 PRs: #186, #187, #188). Drive the route, sweep or pull in the test so it fails on the old code, or leave the box unticked and link the ticket with `Part of`.
 - The `tests.yml` filter and the `t/run_tests.sh` filter both list suites by name. A per-dungeon suite that matches neither pattern is skipped silently, so name it or add it to the filter.
 - `tests.yml` pins core and mod-playerbots in two matrix legs. Move both legs when the deployed pins move.
 - Sources are globbed at configure time. After adding or removing a `.cpp`, touch `CMakeLists.txt` to force a re-glob.
