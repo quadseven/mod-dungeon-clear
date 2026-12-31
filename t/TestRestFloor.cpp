@@ -939,3 +939,33 @@ TEST(DcRestFloorTest, FortyFiveThirdsAreTheBoundAndSmallerPacksAreLeftAlone)
     EXPECT_EQ(PullSize::SetUp, BoundRaidPull(PullSize::SetUp, 33, RaidAtHalfMana()));
     EXPECT_EQ(PullSize::Wait, BoundRaidPull(PullSize::FacePull, 46, RaidAtHalfMana()));
 }
+
+// ---- the crowd around a raid's leader ------------------------------------------
+//
+// Molten Core, forty: a lone walker met the leader 26 yards from three packs of ten
+// imps. Each pack weighs 30 thirds, under the bound; nineteen imps stood within the
+// 50 yards. Fought where it stood, the walker brought all thirty and the raid wiped.
+TEST(DcRaidCrowdTest, ThePacksAroundTheLeaderCountTogether)
+{
+    EXPECT_TRUE(RaidCrowdNear(/*raid*/ true, /*justMet*/ true, 3 * 19));
+    EXPECT_TRUE(RaidCrowdNear(true, true, 90));
+}
+
+TEST(DcRaidCrowdTest, OnePackUnderTheBoundIsNoCrowd)
+{
+    EXPECT_FALSE(RaidCrowdNear(true, true, 0));
+    EXPECT_FALSE(RaidCrowdNear(true, true, 30));
+    EXPECT_FALSE(RaidCrowdNear(true, true, kRaidPackThirds));
+    EXPECT_TRUE(RaidCrowdNear(true, true, kRaidPackThirds + 1));
+}
+
+TEST(DcRaidCrowdTest, APartyOfFiveIsNotTouched)
+{
+    EXPECT_FALSE(RaidCrowdNear(/*raid*/ false, true, 90));
+}
+
+// The same crowd in the middle of a fight that stands: the raid is not pulled out of it.
+TEST(DcRaidCrowdTest, AFightThatRunsIsLeftWhereItStands)
+{
+    EXPECT_FALSE(RaidCrowdNear(true, /*justMet*/ false, 90));
+}

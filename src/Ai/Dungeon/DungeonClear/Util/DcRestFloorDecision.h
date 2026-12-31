@@ -357,6 +357,16 @@ namespace DcRestFloorDecision
     // A raid's hold ends by readiness alone, never by a wait running out and never
     // because the room clear before a boss gave up.
     bool RaidPullSizeHolds(PullSize size);
+
+    // What stands around the leader when something meets him on the way, all packs
+    // together: three packs of ten are each under the bound, and all three join a
+    // fight held beside them. Counted within kRaidCrowdYards in the plane and
+    // kRaidCrowdHeight up or down, sight or not: a slope lies between them, no floor.
+    // Asked only as he meets it (`justMet`): a drag holds the whole raid passive at a
+    // new camp, which in the middle of a fight would be a wipe of its own.
+    constexpr float kRaidCrowdYards  = 50.0f;
+    constexpr float kRaidCrowdHeight = 15.0f;
+    bool RaidCrowdNear(bool raid, bool justMet, unsigned thirdsAround);
 }
 
 #endif  // _DC_REST_FLOOR_DECISION_H

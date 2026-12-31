@@ -734,6 +734,32 @@ TEST(DungeonClearUnclassifiedAggroTest, NeverDragsABoss)
                                                 /*bossInFight*/ true));
 }
 
+// A raid's lone walker met beside a crowd: dragged back on any map, since fought where
+// it stands it brings the crowd. A small pack sized for a walk-in, or a pack that is
+// held out of aggro, leaves a verdict standing with the mode off; neither may keep him
+// there.
+TEST(DungeonClearUnclassifiedAggroTest, ARaidDragsItsWalkerAwayFromACrowd)
+{
+    EXPECT_TRUE(ShouldAdvanceUnclassifiedAggro(true, true, false, false, /*sweepMap*/ false,
+                                               false, /*raidCrowdNear*/ true));
+    EXPECT_TRUE(ShouldAdvanceUnclassifiedAggro(true, true, false, /*hasVerdict*/ true, false,
+                                               false, /*raidCrowdNear*/ true));
+}
+
+// The crowd changes nothing else: no boss is dragged, no maneuver in flight is
+// touched, and out of combat there is nothing to drag.
+TEST(DungeonClearUnclassifiedAggroTest, ACrowdNeverDragsABossOrAPullInFlight)
+{
+    EXPECT_FALSE(ShouldAdvanceUnclassifiedAggro(true, true, false, false, false,
+                                                /*bossInFight*/ true, true));
+    EXPECT_FALSE(ShouldAdvanceUnclassifiedAggro(true, /*phaseIdle*/ false, false, false, false,
+                                                false, true));
+    EXPECT_FALSE(ShouldAdvanceUnclassifiedAggro(/*inCombat*/ false, true, false, false, false,
+                                                false, true));
+    EXPECT_FALSE(ShouldAdvanceUnclassifiedAggro(true, true, /*modeOn*/ true, false, false, false,
+                                                true));
+}
+
 // ---------------------------------------------------------------------------
 // ShouldDropPullVerdict — the no-target verdict-drop grace gate.
 // ---------------------------------------------------------------------------
