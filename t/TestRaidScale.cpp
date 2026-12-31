@@ -399,6 +399,21 @@ TEST(DcRingBesideCrowdTest, ARaidsCampLeavesRoomForItsRing)
     EXPECT_FLOAT_EQ(DcFormation::CampClearOf(true, 40.0f), 40.0f);
 }
 
+// No camp is clear enough: 26 yards from the next pack, then 10 further back.
+TEST(DcRingBesideCrowdTest, ARaidsLastCampIsTheClearestAndNotTheFarthest)
+{
+    float const half = 12.5f;
+    EXPECT_FALSE(DcFormation::BetterLastCamp(true, 30.0f, 10.0f, 26.0f, 26.0f, half));
+    EXPECT_TRUE(DcFormation::BetterLastCamp(true, 30.0f, 27.0f, 26.0f, 26.0f, half));
+    EXPECT_TRUE(DcFormation::BetterLastCamp(true, 30.0f, 26.0f, 26.0f, 26.0f, half));  // equal
+    // Too near the pull is no camp, however clear: the first that is far enough wins.
+    EXPECT_TRUE(DcFormation::BetterLastCamp(true, 14.0f, 10.0f, 8.0f, 40.0f, half));
+    EXPECT_FALSE(DcFormation::BetterLastCamp(true, 8.0f, 40.0f, 14.0f, 10.0f, half));
+    EXPECT_TRUE(DcFormation::BetterLastCamp(true, 14.0f, 10.0f, -1.0f, 1000.0f, half));
+    // Five take the farthest, as before.
+    EXPECT_TRUE(DcFormation::BetterLastCamp(false, 30.0f, 10.0f, 26.0f, 26.0f, half));
+}
+
 // Both places a member is sent to ask the rule: the follow ring and the camp slot.
 TEST(DcRingBesideCrowdTest, TheFollowRingAndTheCampSlotAskTheRule)
 {

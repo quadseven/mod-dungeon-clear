@@ -1423,14 +1423,18 @@ std::optional<Position> DcPullPlanner::ComputeSafeCamp(PlayerbotAI* botAI, Unit*
             float const clear = clearanceAt(c);
             float const drag = tankPos.GetExactDist(&c);
             bool const breaks = breaksLos(c);
-            if (along > bestAlong)  // farthest reachable back so far (fallback)
+            // Best reachable so far (fallback).
+            if (DcFormation::BetterLastCamp(raid, along, clear, bestAlong, bestClear,
+                                            setback * 0.5f))
             {
                 best = c;
                 bestClear = clear;
                 bestDrag = drag;
                 bestAlong = along;
             }
-            if (breaks && along > bestLosAlong)  // farthest reachable out-of-sight point
+            // Best reachable out-of-sight point.
+            if (breaks && DcFormation::BetterLastCamp(raid, along, clear, bestLosAlong,
+                                                      bestLosClear, setback * 0.5f))
             {
                 bestLos = c;
                 bestLosClear = clear;
@@ -1465,7 +1469,7 @@ std::optional<Position> DcPullPlanner::ComputeSafeCamp(PlayerbotAI* botAI, Unit*
 
     // Got a meaningful distance back along the trail (at least half the setback):
     // use the farthest point even if a neighbour is within safeRadius — no leash,
-    // so far-and-imperfect beats close. (For a ranged pull with no reachable
+    // so far-and-imperfect beats close; a raid has the clearest here. (For a ranged pull with no reachable
     // out-of-sight point, this is the graceful "room has no cover" fallback.)
     if (bestAlong >= setback * 0.5f)
     {

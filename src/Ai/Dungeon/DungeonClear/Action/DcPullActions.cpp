@@ -37,6 +37,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DcEventDoorRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/ScriptedPullRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearApproach.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearApproachIo.h"
@@ -462,7 +463,9 @@ namespace
                              float& setback, float& safeRadius, float& maxDrag)
     {
         setback = DcSettings::GetFloat(bot, "PullSetback");
-        safeRadius = DcSettings::GetFloat(bot, "PullCampSafeRadius");
+        // As ComputeSafeCamp asks it, so that the plan's log line names the true value.
+        safeRadius = DcFormation::CampClearOf(bot->GetMap() && bot->GetMap()->IsRaid(),
+                                              DcSettings::GetFloat(bot, "PullCampSafeRadius"));
         maxDrag = DcSettings::GetFloat(bot, "PullMaxDrag");
         float const skirt = DcTargeting::ActiveRoomSkirt(bot, ctx);
         if (skirt <= 0.0f)

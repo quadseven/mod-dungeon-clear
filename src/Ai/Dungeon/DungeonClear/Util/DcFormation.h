@@ -145,6 +145,16 @@ namespace DcFormation
                     : std::abs(enemyZ - targetZ) <= level;
     }
 
+    // Which place on the way back serves when none is clear enough: the farthest. In a raid
+    // the clearest among those far enough back, for the farthest may lie beside the next pack.
+    inline bool BetterLastCamp(bool raid, float along, float clear, float bestAlong,
+                               float bestClear, float farEnough)
+    {
+        if (!raid || bestAlong < farEnough || along < farEnough || clear == bestClear)
+            return along > bestAlong;
+        return clear > bestClear;
+    }
+
     // Deterministic slot offset on a ring: golden-angle direction from the
     // seed, ring radius plus up to 1yd of seeded variance so a ring reads as a
     // loose arc, not a drill formation.
