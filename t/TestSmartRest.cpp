@@ -5,11 +5,14 @@
 
 #include "gtest/gtest.h"
 
+#include "DcRestFloorDecision.h"
 #include "DcSmartRestDecision.h"
 
 using DcSmartRestDecision::Decide;
 using DcSmartRestDecision::Inputs;
+using DcSmartRestDecision::MayRest;
 using DcSmartRestDecision::Member;
+using DcSmartRestDecision::RestTargetPct;
 using DcSmartRestDecision::Result;
 using DcSmartRestDecision::kManaReleasePct;
 using DcSmartRestDecision::kReleasePct;
@@ -488,4 +491,30 @@ TEST(DcSmartRestTest, MixedRolesBlockersNameOnlyTheTriggering)
     EXPECT_TRUE(r.latched);
     ASSERT_EQ(r.blockers.size(), 1u);
     EXPECT_EQ(r.blockers[0], 1u);
+}
+
+// ---- a raid that holds a pack over its bound -------------------------------------
+//
+// The hold ends when the raid has its mana back. With the latch released nobody was
+// told to drink and food and drink were shut out, so it had no end.
+TEST(DcSmartRestTest, AHeldRaidRestsUpToTheBarOfTheHold)
+{
+    float const bar = DcRestFloorDecision::RaidSizeHoldMana(DcRestFloorDecision::Role::Damage);
+    ASSERT_GT(bar, 0.0f);
+    EXPECT_EQ(RestTargetPct(/*latched*/ false, bar), static_cast<std::uint32_t>(bar));
+    EXPECT_TRUE(MayRest(/*latched*/ false, bar - 1.0f, bar));
+    EXPECT_FALSE(MayRest(false, bar, bar));
+}
+
+TEST(DcSmartRestTest, WithoutAHoldNothingChangesBetweenRests)
+{
+    EXPECT_EQ(RestTargetPct(false, 0.0f), 0u);
+    EXPECT_FALSE(MayRest(false, 5.0f, 0.0f));
+}
+
+TEST(DcSmartRestTest, ALatchedRestStillGoesToFull)
+{
+    EXPECT_EQ(RestTargetPct(true, 0.0f), 100u);
+    EXPECT_EQ(RestTargetPct(true, 80.0f), 100u);
+    EXPECT_TRUE(MayRest(true, 99.0f, 80.0f));
 }

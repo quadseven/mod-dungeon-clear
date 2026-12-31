@@ -26,7 +26,9 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcLyceumCloseUpDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcOculusPlan.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPartyWideChain.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPartyState.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSmartRest.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcSmartRestDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcWanderMuteDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearUtil.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
@@ -345,11 +347,17 @@ float DungeonClearMultiplier::GetValue(Action* action)
             // so the party keeps pushing; during a latched rest it runs
             // uncapped so everyone tops to 100. Humans have no multiplier and
             // can always eat/drink; while paused PartyTank is null, so stock
-            // rest resumes for the duration of the pause.
-            if (DcSettings::GetBool(bot, "SmartRest"))
-                return DcSmartRest::IsLatched(tank) ? 1.0f : 0.0f;
-
+            // rest resumes for the duration of the pause. A raid that holds a pack
+            // over its bound is let through up to the bars of that hold.
             bool const isDrink = (name == "drink");
+            if (DcSettings::GetBool(bot, "SmartRest"))
+                return DcSmartRestDecision::MayRest(
+                           DcSmartRest::IsLatched(tank),
+                           isDrink ? bot->GetPowerPct(POWER_MANA) : bot->GetHealthPct(),
+                           DcPartyState::RaidSizeHoldBar(bot, tank, isDrink))
+                           ? 1.0f
+                           : 0.0f;
+
             uint32 const target =
                 DcSettings::GetUInt(bot, isDrink ? "RestManaPct" : "RestHealthPct");
             if (target > 0)

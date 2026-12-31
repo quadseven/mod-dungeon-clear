@@ -76,4 +76,14 @@ namespace DcSmartRestDecision
         out.latched = !out.blockers.empty();
         return out;
     }
+
+    std::uint32_t RestTargetPct(bool latched, float heldBar)
+    {
+        return latched ? 100u : static_cast<std::uint32_t>(heldBar);
+    }
+
+    bool MayRest(bool latched, float pct, float heldBar)
+    {
+        return latched || pct < heldBar;
+    }
 }
