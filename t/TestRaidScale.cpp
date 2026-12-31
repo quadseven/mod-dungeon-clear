@@ -5,7 +5,9 @@
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
 #include "DcSourceScan.h"
@@ -253,6 +255,116 @@ TEST(DcFormationTest, SlotOffsetIsDeterministicAndBounded)
     float const r = std::sqrt(a1.dx * a1.dx + a1.dy * a1.dy);
     EXPECT_GE(r, 5.0f - 0.001f);
     EXPECT_LE(r, 6.0f + 0.001f);  // ring + up to 1yd variance
+}
+
+// --- the ring beside a crowd -------------------------------------------------
+//
+// Molten Core, forty: three packs of ten imps stand beside the road and come as one.
+// The leader waited 28 yards from them, where nothing sees him. A raid's ring is 16
+// yards wide, so a member stood 12 yards beside him, inside their aggro range, and all
+// thirty came: 39 of 40 dead.
+namespace
+{
+    std::vector<DcFormation::CrowdSpot> const kThirtyImps{
+        {1026.3f, -889.1f, -160.9f, 3u, true},
+        {1026.4f, -900.4f, -161.5f, 3u, true},
+        {1026.6f, -906.9f, -161.8f, 3u, true},
+        {1027.2f, -893.9f, -161.1f, 3u, true},
+        {1031.9f, -903.1f, -160.3f, 3u, true},
+        {1032.4f, -907.0f, -160.4f, 3u, true},
+        {1033.4f, -886.8f, -159.6f, 3u, true},
+        {1033.9f, -897.3f, -159.9f, 3u, true},
+        {1034.5f, -891.5f, -159.6f, 3u, true},
+        {1037.9f, -907.4f, -159.6f, 3u, true},
+        {1040.0f, -891.3f, -158.9f, 3u, true},
+        {1040.8f, -898.0f, -159.1f, 3u, true},
+        {1042.8f, -895.1f, -158.6f, 3u, true},
+        {1042.8f, -888.8f, -157.8f, 3u, true},
+        {1044.4f, -899.3f, -158.8f, 3u, true},
+        {1045.7f, -892.6f, -157.8f, 3u, true},
+        {1046.8f, -889.5f, -157.3f, 3u, true},
+        {1051.9f, -887.6f, -156.1f, 3u, true},
+        {1052.1f, -895.1f, -158.4f, 3u, true},
+        {1052.2f, -890.2f, -156.9f, 3u, true},
+        {1060.1f, -893.9f, -157.3f, 3u, true},
+        {1061.7f, -890.3f, -156.4f, 3u, true},
+        {1061.8f, -900.1f, -159.1f, 3u, true},
+        {1063.4f, -897.7f, -158.1f, 3u, true},
+        {1063.9f, -893.5f, -157.0f, 3u, true},
+        {1067.2f, -891.5f, -156.5f, 3u, true},
+        {1068.9f, -900.1f, -158.2f, 3u, true},
+        {1069.0f, -895.0f, -157.0f, 3u, true},
+        {1069.8f, -892.0f, -156.3f, 3u, true},
+        {1073.9f, -896.3f, -156.8f, 3u, true},
+    };
+
+    float NearestTo(float x, float y, float z)
+    {
+        float best = 1000.0f;
+        for (DcFormation::CrowdSpot const& s : kThirtyImps)
+            best = std::min(best, std::hypot(std::hypot(s.x - x, s.y - y), s.z - z));
+        return best;
+    }
+}
+
+TEST(DcRingBesideCrowdTest, NobodyOfTheRingStandsWhereTheCrowdSeesHim)
+{
+    float const wide = DcFormation::RingRadius(40, 6.0f);
+    EXPECT_GT(wide, 15.0f);
+    // The leader's place on the road, and the camp of the pull that was being formed.
+    float const places[2][3] = {{998.6f, -881.0f, -166.6f}, {1007.5f, -871.7f, -165.2f}};
+    for (auto const& at : places)
+    {
+        float const near = NearestTo(at[0], at[1], at[2]);
+        EXPECT_LT(near - wide, 20.0f);  // the old ring reached into their sight
+        float const ring = DcFormation::RingBesideCrowd(kThirtyImps, at[0], at[1], at[2], wide);
+        EXPECT_FLOAT_EQ(ring, DcFormation::kRaidTightRingYd);
+        EXPECT_GT(near - (ring + 1.0f), 20.0f);  // plus the seeded yard of a slot
+    }
+}
+
+TEST(DcRingBesideCrowdTest, TheRingIsWideAgainOnceTheCrowdIsFarEnough)
+{
+    // 60 yards west of the nearest imp: the whole ring stands clear.
+    EXPECT_FLOAT_EQ(DcFormation::RingBesideCrowd(kThirtyImps, 966.0f, -890.0f, -170.0f, 16.0f), 16.0f);
+    EXPECT_FLOAT_EQ(DcFormation::RingBesideCrowd({}, 998.6f, -881.0f, -166.6f, 16.0f), 16.0f);
+}
+
+TEST(DcRingBesideCrowdTest, OnePackUnderTheBoundLeavesTheRingAlone)
+{
+    std::vector<DcFormation::CrowdSpot> const ten(kThirtyImps.begin(), kThirtyImps.begin() + 10);
+    EXPECT_FLOAT_EQ(DcFormation::RingBesideCrowd(ten, 998.6f, -881.0f, -166.6f, 16.0f), 16.0f);
+}
+
+TEST(DcRingBesideCrowdTest, ACrowdOnAnotherFloorDoesNotCount)
+{
+    EXPECT_FLOAT_EQ(DcFormation::RingBesideCrowd(kThirtyImps, 998.6f, -881.0f, -120.0f, 16.0f), 16.0f);
+}
+
+// A patrol that walks past must not move forty members in and out while they drink.
+TEST(DcRingBesideCrowdTest, WalkersAreNoCrowdToStandClearOf)
+{
+    std::vector<DcFormation::CrowdSpot> walking = kThirtyImps;
+    for (DcFormation::CrowdSpot& s : walking)
+        s.stands = false;
+    EXPECT_FLOAT_EQ(DcFormation::RingBesideCrowd(walking, 998.6f, -881.0f, -166.6f, 16.0f), 16.0f);
+}
+
+TEST(DcRingBesideCrowdTest, ARingThatIsTightAlreadyIsNotWidened)
+{
+    EXPECT_FLOAT_EQ(DcFormation::RingBesideCrowd(kThirtyImps, 1007.5f, -871.7f, -165.2f, 2.0f), 2.0f);
+}
+
+// Both places a member is sent to ask the rule: the follow ring and the camp slot.
+TEST(DcRingBesideCrowdTest, TheFollowRingAndTheCampSlotAskTheRule)
+{
+    for (char const* file : {"Ai/Dungeon/DungeonClear/Action/DcFollowerActions.cpp",
+                             "Ai/Dungeon/DungeonClear/Util/DcPullPlanner.cpp"})
+    {
+        std::string const src = DcSourceScan::StripComments(
+            DcSourceScan::ReadFile(DcSourceScan::ModuleSrc() / file));
+        EXPECT_FALSE(DcSourceScan::CallOffsets(src, "RaidRingBesideCrowd").empty());
+    }
 }
 
 TEST(DcFormationTest, RaidFollowAngleSegmentsBySubgroup)

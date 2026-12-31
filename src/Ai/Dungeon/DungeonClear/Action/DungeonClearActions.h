@@ -467,6 +467,9 @@ class DungeonClearFollowTankAction : public DcMovementAction
 public:
     DungeonClearFollowTankAction(PlayerbotAI* botAI) : DcMovementAction(botAI, "dungeon clear follow tank") {}
     bool Execute(Event event) override;
+
+private:
+    float _followRing = 0.0f;  // of the running follow, 0 = none ordered yet
 };
 
 // ALL bots, non-combat — paired with DungeonClearRezPartyTrigger (which fires

@@ -184,9 +184,10 @@ Position DcPullPlanner::ComputeCampSlot(Player* bot, Position const& camp)
     DcFormation::RoleRings const rings =
         DcFormation::ComputeRoleRings(meleeCount, rangedCount, healerCount,
                                       /*baseRadius*/ 1.0f);
-    float const ringRadius = PlayerbotAI::IsHeal(bot)     ? rings.healer
+    float const roleRadius = PlayerbotAI::IsHeal(bot)     ? rings.healer
                              : PlayerbotAI::IsRanged(bot) ? rings.ranged
                                                           : rings.melee;
+    float const ringRadius = RaidRingBesideCrowd(bot, camp, roleRadius);
     DcFormation::Offset const off = DcFormation::SlotOffset(seed, ringRadius);
 
     float const fx = camp.GetPositionX() + off.dx;
@@ -730,26 +731,49 @@ bool DcPullPlanner::ClassifyPullAdvanced(PlayerbotAI* botAI, Unit* target,
     return advanced;
 }
 
-// The weight, in thirds of an elite, of every living hostile around a raid's leader
-// that is not fighting yet. See DcRestFloorDecision::RaidCrowdNear.
-static uint32 RaidCrowdThirds(Player* bot)
+std::vector<DcFormation::CrowdSpot> DcPullPlanner::RaidIdleHostiles(Player* bot, float yards)
 {
-    float const yards = DcRestFloorDecision::kRaidCrowdYards;
     std::list<Creature*> nearby;
     Acore::AnyUnitInObjectRangeCheck check(bot, yards);
     Acore::CreatureListSearcher<Acore::AnyUnitInObjectRangeCheck> searcher(bot, nearby, check);
     Cell::VisitObjects(bot, searcher, yards);
-    uint32 thirds = 0;
+    std::vector<DcFormation::CrowdSpot> idle;
     for (Creature* c : nearby)
     {
         if (!c || !c->IsAlive() || c->IsInCombat() || !bot->IsHostileTo(c) || c->IsCritter() ||
-            c->IsTotem() || DcEngageGeometry::IsDisplayedDead(c) ||
-            bot->GetExactDist2d(c) > yards ||
-            std::abs(bot->GetPositionZ() - c->GetPositionZ()) >
-                DcRestFloorDecision::kRaidCrowdHeight)
+            c->IsTotem() || DcEngageGeometry::IsDisplayedDead(c))
             continue;
-        thirds += c->isElite() ? 3u : 1u;
+        // One that strolls around its spawn counts at the spawn, so its place holds still.
+        MovementGeneratorType const moves = c->GetDefaultMovementType();
+        Position const at = moves == RANDOM_MOTION_TYPE ? c->GetHomePosition() : c->GetPosition();
+        idle.push_back({at.GetPositionX(), at.GetPositionY(), at.GetPositionZ(),
+                        c->isElite() ? 3u : 1u, moves != WAYPOINT_MOTION_TYPE});
     }
+    return idle;
+}
+
+float DcPullPlanner::RaidRingBesideCrowd(Player* bot, Position const& around, float ring)
+{
+    PlayerbotAI* botAI = bot ? GET_PLAYERBOT_AI(bot) : nullptr;
+    if (!botAI || !bot->GetMap() || !bot->GetMap()->IsRaid())
+        return ring;
+    return DcFormation::RingBesideCrowd(
+        botAI->GetAiObjectContext()
+            ->GetValue<std::vector<DcFormation::CrowdSpot>>(DcKey::RaidIdleHostiles)->Get(),
+        around.GetPositionX(), around.GetPositionY(), around.GetPositionZ(), ring);
+}
+
+// The weight, in thirds of an elite, of every living hostile around a raid's leader
+// that is not fighting yet. See DcRestFloorDecision::RaidCrowdNear. Read fresh, not from
+// the value: it is asked in the first moment of a fight.
+static uint32 RaidCrowdThirds(Player* bot)
+{
+    float const yards = DcRestFloorDecision::kRaidCrowdYards;
+    uint32 thirds = 0;
+    for (DcFormation::CrowdSpot const& s : DcPullPlanner::RaidIdleHostiles(bot, yards))
+        if (bot->GetExactDist2d(s.x, s.y) <= yards &&
+            std::abs(bot->GetPositionZ() - s.z) <= DcRestFloorDecision::kRaidCrowdHeight)
+            thirds += s.thirds;
     return thirds;
 }
 
