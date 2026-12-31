@@ -545,3 +545,33 @@ TEST(RoomAggroRegistryTest, KarazhanMoroesCampStaysInTheHall)
     EXPECT_TRUE(RoomAggroRegistry::InCampBox(*m, cx, cy));
     EXPECT_GE(std::hypot(cx - mx, cy - my), RoomAggroRegistry::SkirtOverride(532, 15687));
 }
+
+// --- Molten Core (#214) -----------------------------------------------------
+
+TEST(RoomAggroRegistryTest, MoltenCoreBossesAreClearedRoundButKeepTheirOwnGuards)
+{
+    uint32 const bosses[] = { 12118, 11982, 12259, 12057, 12264, 12056, 12098, 11988 };
+    uint32 const guards[] = { 11661, 11662, 11672, 12099, 12119 };
+    for (uint32 const entry : bosses)
+    {
+        RoomAggroBoss const* room = RoomAggroRegistry::Find(409, entry);
+        ASSERT_NE(room, nullptr) << entry;
+        EXPECT_FLOAT_EQ(room->radius, 60.0f);
+        EXPECT_GT(room->pullOutRadius, 0.0f);  // drags a neighbour out to a camp
+        EXPECT_FALSE(room->elitesOnly);
+        // A firelord 24 yards from him stands inside his own aggro sphere and counts.
+        EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*room, 11668, 24.0f, room->pullOutRadius));
+        // The hound 37 yards from Garr, whose fight he joined.
+        EXPECT_TRUE(RoomAggroRegistry::IsRoomTrash(*room, 11673, 37.0f, room->pullOutRadius));
+        EXPECT_GT(room->skirtRadius, 37.0f);  // so the camp stands further off than that
+        EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*room, 11673, 61.0f, room->pullOutRadius));
+        // His own guards come with him, wherever they stand.
+        for (uint32 const guard : guards)
+            for (float const at : { 5.0f, 20.0f, 45.0f })
+                EXPECT_FALSE(RoomAggroRegistry::IsRoomTrash(*room, guard, at, room->pullOutRadius))
+                    << entry << " " << guard << " " << at;
+    }
+    // Summoned later and alone in their rooms: no row.
+    EXPECT_EQ(RoomAggroRegistry::Find(409, 12018), nullptr);
+    EXPECT_EQ(RoomAggroRegistry::Find(409, 11502), nullptr);
+}

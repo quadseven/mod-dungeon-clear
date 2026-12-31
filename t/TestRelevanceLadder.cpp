@@ -3,7 +3,12 @@
  * and/or modify it under version 3 of the License, or (at your option), any later version.
  */
 
+#include <algorithm>
+#include <string>
+
 #include "gtest/gtest.h"
+
+#include "DcSourceScan.h"
 
 #include "Ai/Dungeon/DungeonClear/Strategy/DcRelevance.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
@@ -27,7 +32,8 @@ TEST(DungeonClearRelevanceTest, NonCombatLadderStrictlyDescends)
     EXPECT_GT(DcRel::StrandedRecovery, DcRel::HealReposition);
     EXPECT_GT(DcRel::HealReposition,  DcRel::HakkarSuppressor);
     EXPECT_GT(DcRel::HakkarSuppressor, DcRel::HakkarFlame);
-    EXPECT_GT(DcRel::HakkarFlame,     DcRel::Pull);        // tie-broken (was ==)
+    EXPECT_GT(DcRel::HakkarFlame,     DcRel::RaidBossHold);
+    EXPECT_GT(DcRel::RaidBossHold,    DcRel::Pull);        // tie-broken (was ==)
     EXPECT_GT(DcRel::Pull,            DcRel::HakkarLootBlood);
     EXPECT_GT(DcRel::HakkarLootBlood, DcRel::RezParty);
     EXPECT_GT(DcRel::RezParty,        DcRel::EventDue);
@@ -43,6 +49,37 @@ TEST(DungeonClearRelevanceTest, NonCombatLadderStrictlyDescends)
     EXPECT_GT(DcRel::Stalled,         DcRel::RoomPreclearHold);
     EXPECT_GT(DcRel::RoomPreclearHold, DcRel::Advance);
     EXPECT_GT(DcRel::Advance,         DcRel::FilterLoot);
+}
+
+// A raid that holds before a boss (#214) stands still wherever the leader is. The hold
+// on the boss's ring reaches about 45 yards; from 55 the plain advance would walk him to
+// the boss after all, so the raid's hold must outrank every rung that moves him.
+TEST(DungeonClearRelevanceTest, ARaidThatHoldsStandsStillNearAndFarFromTheBoss)
+{
+    auto const winner = [](float distToBoss, bool raidHolds)
+    {
+        float top = DcRel::Advance;
+        for (float const mover : { DcRel::Pull, DcRel::EventDue, DcRel::AtBoss,
+                                   DcRel::RoomTrash, DcRel::BlockingTrash })
+            top = std::max(top, mover);
+        if (distToBoss <= 45.0f)
+            top = std::max(top, DcRel::RoomPreclearHold);
+        if (raidHolds)
+            top = std::max(top, DcRel::RaidBossHold);
+        return top;
+    };
+    EXPECT_FLOAT_EQ(winner(25.0f, true), DcRel::RaidBossHold);
+    EXPECT_FLOAT_EQ(winner(55.0f, true), DcRel::RaidBossHold);
+    EXPECT_FLOAT_EQ(winner(55.0f, false), DcRel::Pull);
+    // Raising the dead and resting go on: the hold asks for a ready raid first.
+    std::string const code = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Trigger/DungeonClearTriggers.cpp"));
+    std::size_t const at = code.find("DungeonClearRaidBossHoldTrigger::IsActive");
+    ASSERT_NE(at, std::string::npos);
+    std::string const body = code.substr(at, code.find("\n}", at) - at);
+    EXPECT_NE(body.find("IsBetweenPullsReady"), std::string::npos);
+    EXPECT_NE(body.find("RoomClearHolds"), std::string::npos);
+    EXPECT_EQ(body.find("GetDistance"), std::string::npos);  // no ring around the boss
 }
 
 // --- key invariants named in the strategy comments ------------------------

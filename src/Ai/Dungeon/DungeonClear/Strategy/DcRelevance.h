@@ -79,6 +79,10 @@ namespace DcRel
     inline constexpr float TransitPack      = 36.0f; // raid: hold the transit pack together
     inline constexpr float HakkarSuppressor = 36.0f; // ST Hakkar: silence a resetting suppressor
     inline constexpr float HakkarFlame      = 35.5f; // ST Hakkar: douse (tie-broken above Pull)
+    // Raid: the clear before a boss stalled twice, the leader stands where he is. Above
+    // Pull and everything under it that moves him (event, boss, room, advance), and below
+    // the Hakkar band, which is another map. See DungeonClearRaidBossHoldTrigger.
+    inline constexpr float RaidBossHold     = 35.25f;
     inline constexpr float Pull             = 35.0f; // advanced/dynamic pull-to-camp maneuver
     inline constexpr float HakkarLootBlood  = 34.0f; // ST Hakkar: grab blood (below flame)
     // Post-combat rez driver. Runs on ALL bots (the elected rezzer may be a

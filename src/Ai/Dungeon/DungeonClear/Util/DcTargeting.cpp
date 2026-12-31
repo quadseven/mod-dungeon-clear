@@ -1383,6 +1383,27 @@ bool DcTargeting::RoomClearGaveUp(Player* bot, AiObjectContext* ctx)
         ctx->GetValue<GuidVector>(DcKey::RoomTrashRemaining));
     return trash && trash->GaveUp();
 }
+bool DcTargeting::RoomClearHolds(Player* bot, AiObjectContext* ctx)
+{
+    if (!bot || !ctx)
+        return false;
+    // Read the value first: it is what steps the clock the answer comes from.
+    if (ctx->GetValue<GuidVector>(DcKey::RoomTrashRemaining)->Get().empty())
+        return false;
+    auto* const trash = dynamic_cast<DungeonClearRoomTrashValue*>(
+        ctx->GetValue<GuidVector>(DcKey::RoomTrashRemaining));
+    return trash && trash->Holds();
+}
+bool DcTargeting::RoomSettled(Player* bot, AiObjectContext* ctx)
+{
+    if (!bot || !ctx)
+        return true;
+    if (!ctx->GetValue<GuidVector>(DcKey::RoomTrashRemaining)->Get().empty())
+        return false;
+    auto* const trash = dynamic_cast<DungeonClearRoomTrashValue*>(
+        ctx->GetValue<GuidVector>(DcKey::RoomTrashRemaining));
+    return !trash || trash->Settled();
+}
 bool DcTargeting::PackInSleepingBossWake(Player* bot, AiObjectContext* ctx, Unit const* pack)
 {
     if (!bot || !ctx || !pack)

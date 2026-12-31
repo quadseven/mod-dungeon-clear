@@ -209,8 +209,13 @@ namespace DcAtBoss
             // room-clear driver (Off/Leeroy) or the pull pipeline (advanced/dynamic)
             // clears it first; the gate reopens the instant the room is clear (or the
             // RoomClearTimeout valve fires inside the value). Cheap cached read.
+            // A raid also waits until the room has been empty for some seconds: among
+            // wanderers one of them out of the circle for a moment is not a clear room.
             in.roomTrash = DcTargeting::ActiveBossRoom(bot, context, next.entry) &&
-                           !context->GetValue<GuidVector>(DcKey::RoomTrashRemaining)->Get().empty();
+                           (DcRun::IsRaid(context)
+                                ? !DcTargeting::RoomSettled(bot, context)
+                                : !context->GetValue<GuidVector>(DcKey::RoomTrashRemaining)
+                                       ->Get().empty());
 
             // A closed door between us and the boss means it's BEYOND it and not actually
             // reachable yet - even when it's within straight-line engage range (a boss or

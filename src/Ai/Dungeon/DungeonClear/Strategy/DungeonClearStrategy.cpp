@@ -175,6 +175,13 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         "dungeon clear room preclear hold",
         { NextAction("dungeon clear room preclear hold", DcRel::RoomPreclearHold) }));
 
+    // Raid: the room before a boss does not clear. The same hold as above, but over
+    // the whole room and above every driver that would walk the leader about or to
+    // the boss (the hold above reaches only as far as the boss's own ring).
+    triggers.push_back(new TriggerNode(
+        "dungeon clear raid boss hold",
+        { NextAction("dungeon clear room preclear hold", DcRel::RaidBossHold) }));
+
     // Default: walk toward the next boss. Lowest of the bunch but above
     // grind (4) / new rpg (11). Wander strategies are also suppressed by
     // DungeonClearMultiplier while enabled.

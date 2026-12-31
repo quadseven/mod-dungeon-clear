@@ -102,6 +102,10 @@ constexpr float DC_ROOM_AGGRO_STANDOFF_BUFFER = 4.0f;
 static_assert(DC_ROOM_AGGRO_STANDOFF_BUFFER > 0.0f,
               "room-aggro standoff must sit OUTSIDE the avoid sphere");
 
+// Raid: how long the room before a boss must stay empty on end before he is pulled. Long
+// enough for a wanderer who stepped out of the circle to step back in.
+constexpr uint32 DC_ROOM_SETTLE_MS = 8000;
+
 // Cone scan for "blocking trash" — the geometric fallback the trigger uses and
 // the action falls back to when the corridor path scan can't run (boss off-mesh,
 // etc.). 35yd catches packs one tick-cycle earlier than the engage range. Both

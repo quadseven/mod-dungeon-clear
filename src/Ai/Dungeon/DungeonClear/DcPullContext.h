@@ -353,6 +353,7 @@ struct DcPullContext
     // whenever the live room-trash count falls below `laneRefusedLive`. When
     // everything left is refused the nearest is pulled on its best lane anyway.
     std::vector<ObjectGuid> laneRefused;
+    ObjectGuid  raidCampRefused;                 // last pack a raid found no camp for (log)
     uint32      laneRefusedLive = 0;             // live room trash when the list
                                                  // was last written
 

@@ -41,10 +41,20 @@ public:
     // whatever is left standing.
     bool GaveUp() const { return stages.gaveUp; }
 
+    // Raid: the room stalled twice. It stays counted and nobody pulls the boss.
+    bool Holds() const { return stages.holding; }
+
+    // The room has been empty for DC_ROOM_SETTLE_MS on end (DungeonClearMath::RoomSettled).
+    bool Settled() const { return settled; }
+
 protected:
     GuidVector Calculate() override;
 
 private:
+    GuidVector RemainingTrash();
+
+    uint32 emptySinceMs = 0;
+    bool settled = false;
     // No-progress give-up bookkeeping (see Calculate). bossEntry detects a boss
     // change so the latch self-resets across bosses/runs without external wiring.
     uint32 trackedBoss = 0;

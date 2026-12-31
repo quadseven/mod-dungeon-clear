@@ -230,4 +230,26 @@ namespace DcRestFloorDecision
         }
         return false;
     }
+
+    float RaidSizeHoldMana(Role role)
+    {
+        return role == Role::Healer ? kFullHealerMana : kFullLowestMana;
+    }
+
+    float RaidSizeHoldHp(Role role)
+    {
+        return role == Role::Tank ? kFullTankHp : 0.0f;
+    }
+
+    PullSize BoundRaidPull(PullSize size, unsigned weightThirds, Readiness const& r)
+    {
+        if (weightThirds <= kRaidPackThirds)
+            return size;
+        return FullyReady(r) ? PullSize::SetUp : PullSize::Wait;
+    }
+
+    bool RaidPullSizeHolds(PullSize size)
+    {
+        return size == PullSize::Wait || size == PullSize::TooBig;
+    }
 }

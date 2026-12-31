@@ -3400,6 +3400,118 @@ TEST(DungeonClearRoomClearStagesTest, AnEmptiedRoomNeverFinishes)
     EXPECT_FALSE(s.finished);
 }
 
+// A raid never pulls a boss with the rest of his room (#214): the first timeout lets
+// go of nothing, the second holds. Two raids of forty: neighbours left standing cost
+// a wipe on Gehennas, and Gehennas alone died without a death.
+TEST(DungeonClearRoomClearStagesTest, ARaidHoldsWhereAPartyWouldPullTheBoss)
+{
+    RoomClearStages s;
+    auto polls = [&s](std::uint32_t from, std::uint32_t to)
+    {
+        RoomClearStage st = RoomClearStage::Clearing;
+        for (std::uint32_t t = from; t <= to; t += 500)
+            st = StepRoomClearStages(s, 5, true, false, t, 30000, /*raid*/ true);
+        return st;
+    };
+    EXPECT_EQ(polls(1000, 32000), RoomClearStage::Clearing);  // no oversize leave
+    EXPECT_FALSE(s.gaveUp);
+    EXPECT_EQ(polls(32500, 64000), RoomClearStage::Hold);
+    EXPECT_FALSE(s.finished);
+    EXPECT_EQ(polls(64500, 400000), RoomClearStage::Hold);  // and never Final
+    // A neighbour that dies after all ends the hold: the raid goes on clearing.
+    EXPECT_EQ(StepRoomClearStages(s, 4, true, false, 400500, 30000, true),
+              RoomClearStage::Clearing);
+    // A regroup starts over.
+    polls(401000, 470000);
+    ASSERT_TRUE(s.holding);
+    s = {};
+    EXPECT_EQ(polls(500000, 520000), RoomClearStage::Clearing);
+}
+
+// Five stand, a sixth walks in and out of the circle every 60 s, and nobody dies.
+TEST(DungeonClearRoomClearStagesTest, AWandererInTheCircleDoesNotKeepTheRaidFromHolding)
+{
+    RoomClearStages s;
+    for (std::uint32_t t = 1000; t <= 1800000; t += 500)
+    {
+        std::uint32_t const count = (t / 60000) % 2 ? 5 : 6;
+        RoomClearStage const st =
+            StepRoomClearStages(s, count, true, false, t, 120000, /*raid*/ true);
+        if (t >= 360000)
+        {
+            ASSERT_EQ(st, RoomClearStage::Hold);  // and his next step out does not break it
+        }
+    }
+    // A real kill does: a count lower than any before.
+    EXPECT_EQ(StepRoomClearStages(s, 4, true, false, 1800500, 120000, true),
+              RoomClearStage::Clearing);
+}
+
+// A pull that fizzles at a camp outside the room does not hand the raid a new clock.
+TEST(DungeonClearRoomClearStagesTest, SteppingOutOfTheRoomStopsTheRaidsClockAndDoesNotResetIt)
+{
+    RoomClearStages s;
+    std::uint32_t t = 1000;
+    auto run = [&s, &t](std::uint32_t ms, bool inRoom)
+    {
+        RoomClearStage st = RoomClearStage::Clearing;
+        for (std::uint32_t const end = t + ms; t < end; t += 500)
+            st = StepRoomClearStages(s, 5, inRoom, false, t, 30000, true);
+        return st;
+    };
+    EXPECT_EQ(run(40000, true), RoomClearStage::Clearing);
+    EXPECT_EQ(run(300000, false), RoomClearStage::Clearing);  // the time outside is not counted
+    EXPECT_EQ(run(15000, true), RoomClearStage::Clearing);
+    EXPECT_EQ(run(10000, true), RoomClearStage::Hold);        // 40 + 15 + 10 is over 60
+}
+
+// Drinking for a big pack is not a stall: 300 s of the size hold, the between-pulls gate
+// green all the while, then ready, and the room still clears, so the pull goes out.
+TEST(DungeonClearRoomClearStagesTest, ARaidThatDrinksForABigPackDoesNotEndUpHolding)
+{
+    using DungeonClearMath::RoomClockBusy;
+    RoomClearStages s;
+    RoomClearStage st = RoomClearStage::Clearing;
+    for (std::uint32_t t = 1000; t <= 301000; t += 500)
+        st = StepRoomClearStages(s, 5, true, RoomClockBusy(false, true, /*sizeHold*/ true), t,
+                                 120000, true);
+    EXPECT_EQ(st, RoomClearStage::Clearing);
+    EXPECT_EQ(StepRoomClearStages(s, 5, true, RoomClockBusy(false, true, false), 301500, 120000,
+                                  true),
+              RoomClearStage::Clearing);
+    EXPECT_FALSE(s.holding);
+    EXPECT_FALSE(RoomClockBusy(false, true, false));
+    EXPECT_TRUE(RoomClockBusy(true, true, false));
+    EXPECT_TRUE(RoomClockBusy(false, false, false));
+}
+
+TEST(DungeonClearRoomClearStagesTest, ARaidDoesNotFightInsideASleepingBosssRing)
+{
+    using DungeonClearMath::RaidCampNext;
+    using DungeonClearMath::RaidCampStep;
+    // No camp, so the tank's own spot: one such pack does not stop the whole room.
+    EXPECT_EQ(RaidCampNext(true, true, 30.0f, 45.0f, /*otherPackLeft*/ true),
+              RaidCampStep::NextPack);
+    // Every pack left refused: stand, and never the nearest one anyway.
+    EXPECT_EQ(RaidCampNext(true, true, 30.0f, 45.0f, false), RaidCampStep::Stand);
+    EXPECT_EQ(RaidCampNext(true, true, 50.0f, 45.0f, true), RaidCampStep::Pull);
+    EXPECT_EQ(RaidCampNext(false, true, 30.0f, 45.0f, true), RaidCampStep::Pull);  // a party
+    EXPECT_EQ(RaidCampNext(true, false, 30.0f, 45.0f, true), RaidCampStep::Pull);  // no room
+}
+
+TEST(DungeonClearRoomClearStagesTest, AWandererWhoLeavesAndReturnsDoesNotOpenTheBoss)
+{
+    using DungeonClearMath::RoomSettled;
+    std::uint32_t since = 0;
+    EXPECT_FALSE(RoomSettled(since, 1, 1000, 8000));
+    EXPECT_FALSE(RoomSettled(since, 0, 1500, 8000));   // he walked out
+    EXPECT_FALSE(RoomSettled(since, 0, 9000, 8000));   // 7.5 s
+    EXPECT_FALSE(RoomSettled(since, 1, 9500, 8000));   // he is back
+    EXPECT_FALSE(RoomSettled(since, 0, 10000, 8000));  // dead now
+    EXPECT_FALSE(RoomSettled(since, 0, 17500, 8000));
+    EXPECT_TRUE(RoomSettled(since, 0, 18000, 8000));
+}
+
 // --- Room-clear straight pull (RankStraightPullLanes) -------------------------
 //
 // Karazhan Banquet Hall, tr-20260926-192642-3: the west Phantom Guest formation
