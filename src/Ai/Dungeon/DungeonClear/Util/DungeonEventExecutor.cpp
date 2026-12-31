@@ -29,6 +29,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcFormGate.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSameInstance.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatusPhaseDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Log.h"
 #include "MotionMaster.h"
@@ -2009,10 +2010,13 @@ bool DungeonEventExecutor::ObjectiveArrived(Player* bot, AiObjectContext* contex
 
 bool DungeonEventExecutor::IsProgressFresh(DungeonEventProgress const& prog, uint32 mapId)
 {
-    if (!prog.eventId || getMSTimeDiff(prog.lastDriveMs, getMSTime()) > EventStaleGapMs())
+    uint32 const elapsedMs = getMSTimeDiff(prog.lastDriveMs, getMSTime());
+    uint32 const staleGapMs = EventStaleGapMs();
+    if (!prog.eventId || elapsedMs > staleGapMs)
         return false;
     DungeonEvent const* ev = DungeonEventRegistry::Find(mapId, prog.eventId);
-    return ev && prog.stepIndex < ev->steps.size();
+    return ev && DcStatusPhaseDecision::IsEventProgressFresh(
+                     prog.eventId, elapsedMs, staleGapMs, prog.stepIndex, ev->steps.size());
 }
 
 bool DungeonEventExecutor::IsPersistentAnchoredEventActive(AiObjectContext* context)
