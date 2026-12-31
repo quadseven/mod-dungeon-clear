@@ -2883,7 +2883,25 @@ bool DungeonClearDisableOnClearedAction::Execute(Event /*event*/)
 {
     if (WaitForKeyReward())
         return false; // ordinary movement/loot actions still get this tick
-    DisableDungeonClear(RunOwnerAI(bot, botAI), DcActionShared::kReasonAllCleared);
+    PlayerbotAI* const ownerAI = RunOwnerAI(bot, botAI);
+    AiObjectContext* const ownerContext = ownerAI->GetAiObjectContext();
+    if (DcRun::IsRaid(ownerContext))
+    {
+        // Asked anew: an empty answer kept from before the run was armed again knows
+        // nothing of the bosses still standing.
+        auto* const next =
+            ownerContext->GetValue<std::optional<DungeonBossInfo>>(DcKey::NextDungeonBoss);
+        next->Reset();
+        if (next->Get().has_value())
+            return false;
+        std::vector<std::string> const standing = DcRun::Of(ownerContext).stillStanding;
+        if (!standing.empty())
+        {
+            DisableDungeonClear(ownerAI, DcFinalSweep::RaidStopReason(standing));
+            return true;
+        }
+    }
+    DisableDungeonClear(ownerAI, DcActionShared::kReasonAllCleared);
     return true;
 }
 

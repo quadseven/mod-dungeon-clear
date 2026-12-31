@@ -429,7 +429,17 @@ bool DcOnAction::Execute(Event event)
     // after ResetPullTransient so the On-mode camp seed isn't wiped.
     ApplyPullSetting(bot, context, AI_VALUE(uint32, DcKey::PullSetting));
     DcRun::Of(context).selectedBossEntry = 0u;
-    context->GetValue<std::unordered_set<uint32>&>(DcKey::Skipped)->Get().clear();
+    // A raid is armed again after every regroup and every wipe. In the same instance its
+    // passed bosses stay passed until the sweep comes back for them; another instance
+    // clears them here.
+    DcTargeting::ResetCompletionLatchesForNewInstance(bot, context);
+    DcRun::Of(context).finalSweep.raid = DcRun::IsRaid(context);
+    std::unordered_set<uint32>& passed =
+        context->GetValue<std::unordered_set<uint32>&>(DcKey::Skipped)->Get();
+    if (DcRun::IsRaid(context))
+        DcFinalSweep::KeepPassedBosses(passed, bosses);
+    else
+        passed.clear();
     context->GetValue<std::unordered_set<uint32>&>(DcKey::ClearedAnchors)->Get().clear();
     context->GetValue<std::unordered_set<uint32>&>(DcKey::SeenBosses)->Get().clear();
     context->GetValue<std::unordered_set<uint32>&>(DcKey::SeenDueEvents)->Get().clear();
@@ -620,8 +630,15 @@ bool DcSkipAction::Execute(Event event)
     else
     {
         DcStatusPublisher::SendAddonMessage(botAI, "CHAT\tSkipped " + current->name + ". No bosses left \xe2\x80\x94 disabling.");
-        DcRun::Of(context).enabled = false;
-        DcStatusPublisher::UnmarkActiveTank(bot->GetGUID());
+        // A raid's last try can end here: the run then says who still stands.
+        std::vector<std::string> const standing = DcRun::Of(context).stillStanding;
+        if (!standing.empty())
+            DcActionShared::DisableDungeonClear(botAI, DcFinalSweep::RaidStopReason(standing));
+        else
+        {
+            DcRun::Of(context).enabled = false;
+            DcStatusPublisher::UnmarkActiveTank(bot->GetGUID());
+        }
     }
 
     // Trigger instant status addon message update

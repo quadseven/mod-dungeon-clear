@@ -370,6 +370,51 @@ TEST(DcFinalSweepTest, TheSweepTakesThePassedBossAndSpendsNothingOnTheShutOne)
     EXPECT_EQ(st.attempts.count(MAJORDOMO), 0u);
 }
 
+// ---- a raid ------------------------------------------------------------------------
+
+TEST(DcFinalSweepTest, ARaidHasALongerClockAndAPartyKeepsItsOwn)
+{
+    auto const at = [](uint32 cap, uint32 now) {
+        DcFinalSweep::State st;
+        st.startedMs = 1000;
+        return DcFinalSweep::Decide(
+                   Core(), Mask({0, 5}), st, now, [](DungeonBossInfo const&) { return false; },
+                   [](uint32) { return false; }, cap)
+            .outcome;
+    };
+    uint32 const party = 1000 + DcFinalSweep::kTotalCapMs;
+    uint32 const raid = 1000 + DcFinalSweep::kRaidTotalCapMs;
+    EXPECT_EQ(at(DcFinalSweep::kTotalCapMs, party), DcFinalSweep::Outcome::TimeCapped);
+    EXPECT_EQ(at(DcFinalSweep::kRaidTotalCapMs, party), DcFinalSweep::Outcome::Sweep);
+    EXPECT_EQ(at(DcFinalSweep::kRaidTotalCapMs, raid), DcFinalSweep::Outcome::TimeCapped);
+}
+
+TEST(DcFinalSweepTest, TheRaidsLastWordNamesWhoStillStands)
+{
+    DcFinalSweep::State st;
+    st.attempts[GARR] = DcFinalSweep::kMaxAttemptsPerBoss;
+    std::vector<DungeonBossInfo> bosses = Core();
+    bosses[0].name = "Majordomo";
+    bosses[2].name = "Garr";
+    auto const d = RunSweep(bosses, Mask({0, 5}), st);
+    EXPECT_EQ(d.outcome, DcFinalSweep::Outcome::BudgetSpent);
+    EXPECT_EQ(d.missing, (std::vector<std::string>{"Majordomo", "Garr"}));
+    EXPECT_EQ(DcFinalSweep::RaidStopReason(d.missing),
+              std::string(DcFinalSweep::kRaidStopPrefix) + "Majordomo, Garr");
+}
+
+TEST(DcFinalSweepTest, ARaidArmedAgainKeepsItsPassedBossesAndNothingElse)
+{
+    std::vector<DungeonBossInfo> bosses = Core();
+    DungeonBossInfo summons = Boss(900001, 9);
+    summons.kind = DungeonAnchorKind::Objective;
+    bosses.push_back(summons);
+    // The last number is the latch of an event, which is no row of the list at all.
+    std::unordered_set<uint32> passed{GARR, 900001, 777777};
+    DcFinalSweep::KeepPassedBosses(passed, bosses);
+    EXPECT_EQ(passed, (std::unordered_set<uint32>{GARR}));
+}
+
 TEST(DcFinalSweepTest, OnceTheNeededAreDeadTheShutOneIsSweptLikeAnyOther)
 {
     DcFinalSweep::State st;

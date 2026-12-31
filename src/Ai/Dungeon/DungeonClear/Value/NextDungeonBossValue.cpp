@@ -296,9 +296,15 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
             [&](uint32 entry) {
                 BossLiveState const st = LookupLive(liveness, entry);
                 return st.present && !st.alive;
-            });
+            },
+            DcRun::IsRaid(context) ? DcFinalSweep::kRaidTotalCapMs : DcFinalSweep::kTotalCapMs);
+        DcRun::Of(context).stillStanding.clear();
         if (sweep.outcome == DcFinalSweep::Outcome::Sweep)
         {
+            // The last boss left can be the one just passed: the room before him was
+            // given up and is cleared anew.
+            if (DcRun::IsRaid(context))
+                DcRun::Of(context).roomClearBegun = false;
             auto& skippedMut = context->GetValue<std::unordered_set<uint32>&>(DcKey::Skipped)->Get();
             auto& clearedMut = context->GetValue<std::unordered_set<uint32>&>(DcKey::ClearedAnchors)->Get();
             for (uint32 const entry : sweep.reopen)
@@ -317,6 +323,8 @@ std::optional<DungeonBossInfo> NextDungeonBossValue::Calculate()
         }
         if (sweep.outcome != DcFinalSweep::Outcome::NothingMissing)
         {
+            if (DcRun::IsRaid(context))
+                DcRun::Of(context).stillStanding = sweep.missing;
             LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] final sweep: mask lacks bits {:#x} (mask={:#x}) but the sweep is "
                      "spent ({}) -> no next boss",

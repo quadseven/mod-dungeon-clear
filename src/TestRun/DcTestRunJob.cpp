@@ -2728,7 +2728,11 @@ void DcTestRunJob::OnRunDisabled(std::string const& reason)
         return;  // first reason wins
     _disableFired = true;
     _disableReason = reason;
-    _disableAllCleared = reason == DcActionShared::kReasonAllCleared;
+    // A scenario and a `from=` run pass bosses on purpose: a raid that stops with only
+    // those standing did what it was asked.
+    bool const passedOnPurpose = _isScenario || !_record.startBoss.empty();
+    _disableAllCleared = reason == DcActionShared::kReasonAllCleared ||
+                         (passedOnPurpose && reason.starts_with(DcFinalSweep::kRaidStopPrefix));
 }
 
 void DcTestRunJob::OnStatusPayload(std::string const& payload)
