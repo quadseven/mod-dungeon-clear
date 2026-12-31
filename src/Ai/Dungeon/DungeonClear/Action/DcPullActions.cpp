@@ -27,6 +27,7 @@
 #include "MoveSplineInitArgs.h"
 #include "ObjectAccessor.h"
 #include "PathGenerator.h"
+#include "Pet.h"
 #include "Player.h"
 #include "PlayerbotAIConfig.h"
 #include "Position.h"
@@ -37,6 +38,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/DcEventDoorRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/ScriptedPullRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcCampLeashDecision.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearApproach.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
@@ -2233,6 +2235,65 @@ namespace
         }
         return nearest;
     }
+
+    // Does an ordinary camp fight here keep its tank on the camp? The maps where the
+    // module already reckons with a second pack beside the first, and a party, not a
+    // raid: a raid's tanks have their own rules.
+    bool DcCampLeashApplies(Player* bot, DcPullContext const& pull)
+    {
+        Map* const map = bot->GetMap();
+        return map && !map->IsRaid() && !pull.bossPullback &&
+               !pull.AnchoredCampFight() && DcEngageGeometry::EnRouteSweepApplies(bot);
+    }
+
+    // What the camp leash asks about the fight: everyone who attacks a member of the
+    // party or a member's pet, each once.
+    DcCampLeash::Inputs DcReadCampFight(Player* bot, Position const& camp, uint32 now)
+    {
+        DcCampLeash::Inputs in;
+        in.nowMs = now;
+        GuidSet seen;
+
+        auto scan = [&](Unit const* victim, bool follower)
+        {
+            for (Unit* a : victim->getAttackers())
+            {
+                if (!a || !a->IsAlive())
+                    continue;
+                float const toCamp = a->GetExactDist(&camp);
+                if (!in.anyEnemy || toCamp < in.nearest)
+                    in.nearest = toCamp;
+                in.anyEnemy = true;
+                if (seen.insert(a->GetGUID()).second)
+                    in.hpSum += a->GetHealthPct();
+                if (follower &&
+                    DcCampLeash::BeatsOutOfReach(toCamp, a->GetExactDist(victim),
+                                                 DC_SCRIPTED_PULL_LEASH))
+                    in.followerBeaten = true;
+            }
+        };
+        // A pet is worth no rescue: it is often the pet that went out there.
+        auto scanMember = [&](Player* p)
+        {
+            scan(p, p != bot);
+            if (Pet* const pet = p->GetPet())
+                scan(pet, false);
+        };
+
+        scanMember(bot);
+        if (Group* group = bot->GetGroup())
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->GetSource();
+                if (!member || member == bot || member->isDead() ||
+                    member->GetMapId() != bot->GetMapId())
+                    continue;
+                scanMember(member);
+            }
+        }
+        return in;
+    }
 }
 
 bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
@@ -2421,10 +2482,42 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
     // A boxed room-clear's camp fight takes the same leash (roomCampFight): its
     // pack is tagged at range and a Phantom Guest formation holds 20-30yd off the
     // camp casting, so released-to-stock-combat means chased toward Moroes' dais.
-    if (pull.AnchoredCampFight() && phase == DcPullPhase::Engage)
+    //
+    // An ordinary camp fight takes it too where another pack stands close by, but on
+    // terms of its own, because it has none of a stage's ways out of a standoff: see
+    // DcCampLeashDecision.h.
+    bool const ownLeash = pull.campLeash.armed && !pull.AnchoredCampFight();
+    if (ownLeash && phase == DcPullPhase::Engage)
     {
-        char const* const leashTag =
-            pull.scriptedStage >= 0 ? "scripted-pull" : "room-clear";
+        DcCampLeash::Inputs const in = DcReadCampFight(bot, camp, now);
+        bool const wasRescuing = pull.campLeash.rescuing;
+        DcCampLeash::Verdict const v = DcCampLeash::Step(pull.campLeash, in);
+        if (v != DcCampLeash::Verdict::Hold)
+        {
+            if (!pull.campLeash.armed)
+                DC_PULL_INFO("[DC:{}] camp-leash: fell {:.1f}yd from the camp, {} -> "
+                             "stock combat has the rest of this fight",
+                             bot->GetName(), bot->GetExactDist(&camp),
+                             DcCampLeash::Why(v));
+            else if (pull.campLeash.rescuing && !wasRescuing)
+                DC_PULL_INFO("[DC:{}] camp-leash: a follower is beaten out of reach of "
+                             "the camp -> tank let go ({} of {})", bot->GetName(),
+                             pull.campLeash.rescues, DcCampLeash::MAX_RESCUES);
+            if (pull.scriptedRecall)
+            {
+                // The walk home is a launched leg; left alone it would finish.
+                pull.scriptedRecall = false;
+                pull.scriptedRecallBest = 0.0f;
+                DcMovement::StopBot(bot, DcMovement::Stop::Soft);
+                DcMovement::ClearMovementWait(bot);
+            }
+            return false;
+        }
+    }
+    if ((pull.AnchoredCampFight() || ownLeash) && phase == DcPullPhase::Engage)
+    {
+        char const* const leashTag = ownLeash ? "camp-leash"
+            : pull.scriptedStage >= 0 ? "scripted-pull" : "room-clear";
         float const toCamp = bot->GetExactDist(&camp);
         // A TANK STANDING IN FIRE IS ALLOWED TO BE OFF THE CAMP. The leash and a
         // ground-effect step-out are both right and they want different places, so
@@ -2901,6 +2994,12 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
         DcMovement::StopBot(bot, DcMovement::Stop::Soft);
         DcLatchRoomCampFight(bot, context, pull);
         DcSetPullPhase(context, DcPullPhase::Engage);
+        if (DcCampLeashApplies(bot, pull))
+        {
+            pull.campLeash = DcCampLeash::Arm(now);
+            pull.scriptedRecall = false;
+            pull.scriptedRecallBest = 0.0f;
+        }
         DC_PULL_INFO("[DC:{}] advanced-pull: at camp ({:.1f}yd) -> engaging, party "
                      "released", bot->GetName(), dist);
         return false;
