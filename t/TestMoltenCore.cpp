@@ -5,6 +5,9 @@
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
+#include <vector>
+
 #include "Ai/Dungeon/DungeonClear/Data/DungeonEventRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcDifficulty.h"
@@ -60,6 +63,25 @@ TEST(DcMoltenCoreTest, RosterAppendsTheFinaleInOrder)
     EXPECT_EQ(out[10].kind, DungeonAnchorKind::Boss);
     EXPECT_EQ(out[10].doneBossStateIndex, 9);
     EXPECT_GE(out[10].encounterIndex, 32u);
+}
+
+// CheckMajordomoExecutus in the core's instance script asks for every boss before him
+// except Lucifron, and Ragnaros is reached through him.
+TEST(DcMoltenCoreTest, TheFinaleNeedsTheSevenAndNotLucifron)
+{
+    auto const out = BossRosterRegistry::Apply(kMap, DcDiffKey::Raid(0), Statics());
+    ASSERT_EQ(out.size(), 11u);
+    for (uint32 i = 0; i < 8; ++i)
+        EXPECT_TRUE(out[i].needsDead.empty()) << i;
+    for (uint32 i = 8; i < 11; ++i)
+    {
+        std::vector<uint32> const& needs = out[i].needsDead;
+        EXPECT_EQ(needs.size(), 7u) << i;
+        for (uint32 boss = 0; boss < 8; ++boss)
+            EXPECT_EQ(std::count(needs.begin(), needs.end(), out[boss].entry),
+                      out[boss].entry == 12118u ? 0 : 1)
+                << i << " " << boss;
+    }
 }
 
 TEST(DcMoltenCoreTest, SummonRagnarosEventShape)

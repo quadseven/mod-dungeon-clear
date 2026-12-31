@@ -2879,11 +2879,37 @@ bool DungeonClearDisableOnDeathAction::Execute(Event /*event*/)
     return true;
 }
 
+namespace
+{
+    // Why a run with no next boss ends. Empty: it does not end, a raid has a boss again.
+    std::string CompletionReason(PlayerbotAI* ownerAI)
+    {
+        AiObjectContext* const context = ownerAI->GetAiObjectContext();
+        if (!DcRun::IsRaid(context))
+            return DcActionShared::kReasonAllCleared;
+
+        // Asked anew: an empty answer kept from before the run was armed again knows
+        // nothing of the bosses still standing.
+        auto* const next =
+            context->GetValue<std::optional<DungeonBossInfo>>(DcKey::NextDungeonBoss);
+        next->Reset();
+        if (next->Get().has_value())
+            return "";
+        std::vector<std::string> const& standing = DcRun::Of(context).stillStanding;
+        return standing.empty() ? std::string(DcActionShared::kReasonAllCleared)
+                                : DcFinalSweep::RaidStopReason(standing);
+    }
+}
+
 bool DungeonClearDisableOnClearedAction::Execute(Event /*event*/)
 {
     if (WaitForKeyReward())
         return false; // ordinary movement/loot actions still get this tick
-    DisableDungeonClear(RunOwnerAI(bot, botAI), DcActionShared::kReasonAllCleared);
+    PlayerbotAI* const ownerAI = RunOwnerAI(bot, botAI);
+    std::string const reason = CompletionReason(ownerAI);
+    if (reason.empty())
+        return false; // a raid still has somebody to try
+    DisableDungeonClear(ownerAI, reason);
     return true;
 }
 

@@ -434,3 +434,29 @@ TEST(DcTestRunRecordTest, StartOptionsSerialize)
     EXPECT_NE(line.find("\"excludeMask\":16"), std::string::npos);
     EXPECT_NE(line.find("\"startBoss\":\"Mr. Smite\""), std::string::npos);
 }
+
+// ---- what a raid keeps when its run is switched off (Util/DcFinalSweep.h) -----------
+
+TEST(DcRunStateSweepTest, ARaidKeepsItsTriesThroughResetAndAPartyDoesNot)
+{
+    for (bool const raid : {true, false})
+    {
+        DcRunState rs;
+        rs.enabled = true;
+        rs.raidRun = raid;
+        rs.roomClearBegun = true;
+        rs.stillStanding = {"Garr"};
+        rs.finalSweep.raid = raid;  // as `dc on` sets it
+        rs.finalSweep.attempts[12057] = 1;
+        rs.finalSweep.startedMs = 5000;
+        // Twice: the run stops itself, and a `dc off` comes on top of it.
+        rs.Reset();
+        rs.Reset();
+        EXPECT_EQ(rs.finalSweep.attempts.size(), raid ? 1u : 0u);
+        EXPECT_EQ(rs.finalSweep.startedMs, raid ? 5000u : 0u);
+        EXPECT_FALSE(rs.enabled);
+        EXPECT_FALSE(rs.raidRun);
+        EXPECT_FALSE(rs.roomClearBegun);
+        EXPECT_TRUE(rs.stillStanding.empty());
+    }
+}

@@ -78,8 +78,17 @@ struct DcRunState
     bool        enabled = false;   // the run's master switch (leader-owned)
 
     // Final-sweep budget (Util/DcFinalSweep.h): the sweeps spent per boss and the
-    // clock of the run's first one. Cleared with the run by Reset().
+    // clock of the run's first one. Cleared with the run by Reset(), except on a raid,
+    // which keeps it until it stands in another instance.
     DcFinalSweep::State finalSweep;
+
+    // Raid only: the bosses still standing when the sweep has nothing left to try, for
+    // the reason the run stops with (NextDungeonBossValue).
+    std::vector<std::string> stillStanding;
+
+    // The bosses last named in the log as holding a later one shut, so that they are
+    // said once and again only when they change (NextDungeonBossValue).
+    std::vector<uint32> saidStanding;
     bool        paused  = false;   // soft-stop layered on `enabled`; see OnResume
     uint32      runInstanceId   = 0;    // instance that accepted `dc on`; 0 = none
     bool        corpseRunHold   = false; // released owner ghost; resume there after resurrection
@@ -935,7 +944,13 @@ struct DcRunState
     {
         uint32 const seq = eventProgressSeq;
         std::vector<DcTestExtra> extras = std::move(testExtras);
+        DcFinalSweep::State sweep;
+        // Its own mark, not raidRun: a run that stopped itself is reset once more by the
+        // `dc off` that follows, and raidRun is gone by then.
+        if (finalSweep.raid)
+            sweep = std::move(finalSweep);
         *this = DcRunState{};
+        finalSweep = std::move(sweep);
         eventProgressSeq = seq;
         testExtras = std::move(extras);
     }
