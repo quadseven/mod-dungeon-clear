@@ -6,6 +6,7 @@
 #ifndef _PLAYERBOT_DCREZDECISION_H
 #define _PLAYERBOT_DCREZDECISION_H
 
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -536,6 +537,39 @@ namespace DcRezDecision
         if (botRezzer >= 0)
             r.pairs = PickPairs(members);
         return r;
+    }
+
+    // One group member whose resurrect offer the body holds right now.
+    struct StandingOffer
+    {
+        bool isRezzer = false;  // the elected rezzer itself
+        bool isAlive = false;
+        bool inCombat = false;
+    };
+
+    // Which standing offer the elected rezzer takes on the body's behalf, or -1.
+    //
+    // THE CORE GIVES A CORPSE ONE OFFER AT A TIME (Spell::EffectResurrect returns when
+    // the target already has an active request): a second resurrection runs its whole
+    // cast, takes its whole mana and does nothing. The election names one rezzer, but
+    // another rez class in the party still raises through its own class strategy, so the
+    // offer on the body may be that member's. A rezzer that looks only for its own offer
+    // then pays again and again until the recovery budget runs out.
+    //
+    // Its own offer first, on no further condition: the rung only runs on a living
+    // rezzer out of combat. Anybody else's only while that member is alive and out of
+    // combat, because accepting puts the raised member where the caster stood.
+    inline int PickStandingOffer(std::vector<StandingOffer> const& offers)
+    {
+        int other = -1;
+        for (std::size_t i = 0; i < offers.size(); ++i)
+        {
+            if (offers[i].isRezzer)
+                return static_cast<int>(i);
+            if (other < 0 && offers[i].isAlive && !offers[i].inCombat)
+                other = static_cast<int>(i);
+        }
+        return other;
     }
 }
 

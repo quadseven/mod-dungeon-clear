@@ -75,6 +75,11 @@ namespace DcRezRecovery
     // everywhere, plus the parallel pairs on a raid map.
     ObjectGuid PairedTargetFor(Plan const& plan, Player* bot);
 
+    // The member of `rezzer`'s group whose resurrect offer `body` holds and may be
+    // taken up now: `rezzer` itself first, else another same-map member who is alive
+    // and out of combat (DcRezDecision::PickStandingOffer). Null when there is none.
+    Player* StandingOfferFrom(Player* body, Player* rezzer);
+
     // Evaluate recovery for `bot`'s run. Callable by ANY member every tick
     // (leader and followers compute the same deterministic answer); maintains
     // the pending clock + announce dedup on the run owner's DcRunState as a

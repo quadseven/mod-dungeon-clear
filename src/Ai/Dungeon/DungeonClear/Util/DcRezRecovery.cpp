@@ -810,6 +810,39 @@ namespace DcRezRecovery
         return ObjectGuid::Empty;
     }
 
+    Player* StandingOfferFrom(Player* body, Player* rezzer)
+    {
+        if (!body || !rezzer)
+            return nullptr;
+
+        std::vector<Player*> from;
+        std::vector<DcRezDecision::StandingOffer> offers;
+        auto const add = [&](Player* p)
+        {
+            if (!body->isResurrectRequestedBy(p->GetGUID()))
+                return;
+            DcRezDecision::StandingOffer offer;
+            offer.isRezzer = p == rezzer;
+            offer.isAlive = p->IsAlive();
+            offer.inCombat = p->IsInCombat();
+            from.push_back(p);
+            offers.push_back(offer);
+        };
+
+        add(rezzer);
+        if (Group* group = rezzer->GetGroup())
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->GetSource();
+                if (member && member != rezzer && member != body &&
+                    member->GetMapId() == body->GetMapId())
+                    add(member);
+            }
+
+        int const pick = DcRezDecision::PickStandingOffer(offers);
+        return pick < 0 ? nullptr : from[pick];
+    }
+
     bool RegroupAtEntrance(Player* bot)
     {
         if (!bot)
