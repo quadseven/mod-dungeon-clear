@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "Define.h"
@@ -153,6 +154,25 @@ namespace DcFormation
         if (!raid || bestAlong < farEnough || along < farEnough || clear == bestClear)
             return along > bestAlong;
         return clear > bestClear;
+    }
+
+    // How far a place lies from the nearest enemy that is not fighting, as the camp search
+    // measures it: in the plane, those on the camp's floor only.
+    inline float ClearOfCrowd(std::vector<CrowdSpot> const& idle, float x, float y, float z)
+    {
+        float nearest = std::numeric_limits<float>::max();
+        for (CrowdSpot const& s : idle)
+            if (OnCampFloor(true, s.z, 0.0f, z, 0.0f))
+                nearest = std::min(nearest, std::hypot(s.x - x, s.y - y));
+        return nearest;
+    }
+
+    // Whether the head may fight where the pack caught up with it, short of the camp. That
+    // place becomes the camp. A raid walks on when it is less clear than a camp must be,
+    // unless the camp is no clearer: in a tight room it would never stop early.
+    inline bool MayStopShort(bool raid, float here, float camp, float need)
+    {
+        return !raid || here >= need || here >= camp;
     }
 
     // Deterministic slot offset on a ring: golden-angle direction from the

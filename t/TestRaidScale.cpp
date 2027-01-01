@@ -414,6 +414,41 @@ TEST(DcRingBesideCrowdTest, ARaidsLastCampIsTheClearestAndNotTheFarthest)
     EXPECT_TRUE(DcFormation::BetterLastCamp(false, 30.0f, 10.0f, 26.0f, 26.0f, half));
 }
 
+// The head glued on the way back, 11 yards short of that camp and nearer to the imps.
+TEST(DcRingBesideCrowdTest, ARaidDoesNotStopShortBesideACrowd)
+{
+    float const need = DcFormation::CampClearOf(true, 25.0f);
+    float const camp = DcFormation::ClearOfCrowd(kThirtyImps, 1007.5f, -871.7f, -165.2f);
+    float const here = DcFormation::ClearOfCrowd(kThirtyImps, 1014.0f, -881.0f, -166.0f);
+    EXPECT_LT(here, 20.0f);
+    EXPECT_LT(camp, need);  // the camp is tight itself, and still the better place
+    EXPECT_FALSE(DcFormation::MayStopShort(true, here, camp, need));
+    // No worse than the camp, or clear enough by itself: it stops, as in the open.
+    EXPECT_TRUE(DcFormation::MayStopShort(true, camp, camp, need));
+    EXPECT_TRUE(DcFormation::MayStopShort(true, need, need + 30.0f, need));
+    float const open = DcFormation::ClearOfCrowd({}, 1014.0f, -881.0f, -166.0f);
+    EXPECT_TRUE(DcFormation::MayStopShort(true, open, open, need));
+    // Five stop where the pack is glued, as before.
+    EXPECT_TRUE(DcFormation::MayStopShort(false, here, camp, need));
+}
+
+TEST(DcRingBesideCrowdTest, ACrowdOnAnotherFloorDoesNotKeepTheHeadWalking)
+{
+    EXPECT_GT(DcFormation::ClearOfCrowd(kThirtyImps, 1014.0f, -881.0f, -120.0f), 1000.0f);
+}
+
+// The early stop makes a camp of its own, so it asks before it publishes one.
+TEST(DcRingBesideCrowdTest, TheEarlyStopAsksTheRule)
+{
+    std::string const src = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Action/DcPullActions.cpp"));
+    std::size_t const early = src.find("DungeonClearMath::ShouldPlantEarly(");
+    ASSERT_NE(early, std::string::npos);
+    std::size_t const asks = src.find("RaidMayStopShort(bot, camp, safeRadius)", early);
+    ASSERT_NE(asks, std::string::npos);
+    EXPECT_LT(asks, src.find("PublishCamp(", early));
+}
+
 // Both places a member is sent to ask the rule: the follow ring and the camp slot.
 TEST(DcRingBesideCrowdTest, TheFollowRingAndTheCampSlotAskTheRule)
 {

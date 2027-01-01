@@ -3194,9 +3194,18 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
             if (a && a->IsAlive())
                 attackerDists.push_back(bot->GetExactDist(a));
 
-        if (DungeonClearMath::ShouldPlantEarly(attackerDists, glueRadius,
+        // A raid asks for the room a camp must have, or it walks on to the camp.
+        float setback = 0.0f, safeRadius = 0.0f, maxDrag = 0.0f;
+        DcResolveCampParams(bot, context, setback, safeRadius, maxDrag);
+        bool const gathered = DungeonClearMath::ShouldPlantEarly(attackerDists, glueRadius,
                 /*glueTicksNeeded*/ 2u, pull.losPull, dist,
-                pull.returnLegStartDist, pull.plantTicks))
+                pull.returnLegStartDist, pull.plantTicks);
+        bool const stops = gathered && DcPullPlanner::RaidMayStopShort(bot, camp, safeRadius);
+        if (gathered && !stops && pull.plantTicks == 2u)
+            DC_PULL_INFO("[DC:{}] advanced-pull: pack gathered at {:.1f}yd from camp, but "
+                         "another pack is nearer here than at the camp -> walking on",
+                         bot->GetName(), dist);
+        if (stops)
         {
             // Hard-cancel the run-home exactly as the CC-abort branch does: a plain
             // StopMoving can leave the launched MOVEMENT_COMBAT glide queued and the

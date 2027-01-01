@@ -62,6 +62,10 @@ public:
     // Every living hostile within `yards` of a raid's bot that is not fighting yet.
     static std::vector<DcFormation::CrowdSpot> RaidIdleHostiles(Player* bot, float yards);
 
+    // Whether the head of a pull may stop where it stands, short of `camp`, which a raid
+    // wants `need` yards clear. See DcFormation::MayStopShort. True outside raids.
+    static bool RaidMayStopShort(Player* bot, Position const& camp, float need);
+
     // In a raid: `ring` around a place, drawn in when it would come near a crowd that
     // nobody pulled (DcFormation::RingBesideCrowd). Outside a raid `ring` itself.
     static float RaidRingBesideCrowd(Player* bot, Position const& around, float ring);
