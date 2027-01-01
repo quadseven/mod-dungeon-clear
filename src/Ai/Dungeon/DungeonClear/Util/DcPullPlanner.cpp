@@ -763,6 +763,17 @@ float DcPullPlanner::RaidRingBesideCrowd(Player* bot, Position const& around, fl
         around.GetPositionX(), around.GetPositionY(), around.GetPositionZ(), ring);
 }
 
+// Read fresh, not from the value: the value still holds the pulled pack for two seconds.
+bool DcPullPlanner::RaidMayStopShort(Player* bot, Position const& camp, float need)
+{
+    if (!bot || !bot->GetMap() || !bot->GetMap()->IsRaid())
+        return true;
+    std::vector<DcFormation::CrowdSpot> const idle = RaidIdleHostiles(bot, need + bot->GetExactDist(&camp));
+    return DcFormation::MayStopShort(
+        true, DcFormation::ClearOfCrowd(idle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()),
+        DcFormation::ClearOfCrowd(idle, camp.GetPositionX(), camp.GetPositionY(), camp.GetPositionZ()), need);
+}
+
 // The weight, in thirds of an elite, of every living hostile around a raid's leader
 // that is not fighting yet. See DcRestFloorDecision::RaidCrowdNear. Read fresh, not from
 // the value: it is asked in the first moment of a fight.
