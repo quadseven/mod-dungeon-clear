@@ -148,10 +148,15 @@ struct DcPullContext
                                                  // and woke Moroes
                                                  // (tr-20260927-210901-8). See
                                                  // AnchoredCampFight.
+    Position    campLeashAt;                     // what campLeash holds the tank to:
+                                                 // the camp, or the place of an enemy
+                                                 // that will not be dragged. Its own
+                                                 // field, for the party reads `camp`.
     DcCampLeash::State campLeash;                // the TANK's camp leash in an
                                                  // ordinary camp fight (see
                                                  // DcCampLeashDecision.h). Armed only
-                                                 // by the arrival at camp, dropped by
+                                                 // where a pull hands its fight to
+                                                 // stock combat, dropped by
                                                  // every phase change. Holds no
                                                  // follower, so AnchoredCampFight
                                                  // does not read it.
@@ -609,6 +614,15 @@ struct DcPullContext
     // a boxed room (roomCampFight). The tank's camp leash in Engage, the follower
     // hold that survives Engage and the assist stand-downs all key on this.
     bool AnchoredCampFight() const { return scriptedStage >= 0 || roomCampFight; }
+
+    // Arm the tank's own leash. After the change to Engage, which drops it.
+    void ArmCampLeash(Position const& at, bool arrived, uint32 nowMs)
+    {
+        campLeashAt = at;
+        campLeash = DcCampLeash::Arm(nowMs, arrived);
+        scriptedRecall = false;
+        scriptedRecallBest = 0.0f;
+    }
 
     // Move the camp AND stamp pull-machinery ownership in one step: a camp write
     // can never forget the freshness stamp that keeps Advance's scout camp-

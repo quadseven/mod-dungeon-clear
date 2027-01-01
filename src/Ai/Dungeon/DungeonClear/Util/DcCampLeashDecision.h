@@ -40,8 +40,15 @@
 //     the same, too often, the leash falls.
 //   * TIME. However the fight goes, the leash has an end.
 //
+//   * NOBODY LEFT. With no healer alive, or no party, there is nothing to stand for.
+//
 // It binds only a tank that ARRIVED at this camp in this pull: the phase can outlive
 // the fight, and a tank that has walked on must not be hauled back over the hall.
+//
+// The camp is the pull's own, or, when the enemy will not be dragged and the tank goes
+// to it instead, the place where that enemy stands. That fight chases on as readily as
+// any other, among the same packs. There the tank is on its way when the leash is
+// armed, so it binds from the moment the tank is there.
 //
 // Followers are not held by this, and must not be: it is a switch of its own, not
 // DcPullContext::AnchoredCampFight.
@@ -79,6 +86,7 @@ namespace DcCampLeash
     struct State
     {
         bool   armed = false;
+        bool   arrived = false;  // the tank has been inside the leash since it was armed
         bool   rescuing = false;
         uint32 rescues = 0;
         uint32 recalls = 0;
@@ -94,6 +102,8 @@ namespace DcCampLeash
         // Whoever is in combat with the party or its pets, and everyone of State::foes who can
         // still be found, attacking or not, dead or alive. Each once.
         std::vector<Foe> foes;
+        float  tankToCamp = 0.0f;
+        bool   alone = false;           // no healer alive, or nobody but the tank
         bool   followerBeaten = false;  // BeatsOutOfReach is true for one of them
     };
 
@@ -107,13 +117,16 @@ namespace DcCampLeash
         FellRecalls,
         FellTime,
         FellGap,
+        FellAlone,
     };
 
-    // Called when the tank stands on its camp with the pack and the party is released.
-    inline State Arm(uint32 nowMs)
+    // Called when the party is released: `arrived` when the tank stands on its camp with
+    // the pack, not yet when it turns round to go to an enemy that will not be dragged.
+    inline State Arm(uint32 nowMs, bool arrived)
     {
         State s;
         s.armed = true;
+        s.arrived = arrived;
         s.armedMs = nowMs;
         s.tickMs = nowMs;
         s.progressMs = nowMs;
@@ -144,6 +157,8 @@ namespace DcCampLeash
             return fall(Verdict::FellGap);
         if (in.nowMs - s.armedMs > MAX_MS)
             return fall(Verdict::FellTime);
+        if (in.alone)
+            return fall(Verdict::FellAlone);
 
         // Only an enemy seen before can show progress: a joiner, or one that comes back
         // to the list, is a new mark to measure from.
@@ -172,6 +187,10 @@ namespace DcCampLeash
         s.foes = std::move(seen);
         if (in.nowMs - s.progressMs > STALL_MS)
             return fall(Verdict::FellStalled);
+
+        s.arrived = s.arrived || in.tankToCamp <= leash;
+        if (!s.arrived)
+            return Verdict::Yield;
 
         if (in.followerBeaten)
         {
@@ -216,6 +235,7 @@ namespace DcCampLeash
             case Verdict::FellRescues: return "followers were beaten out of reach too often";
             case Verdict::FellRecalls: return "the tank was called home too often";
             case Verdict::FellTime:    return "the fight outlasted it";
+            case Verdict::FellAlone:   return "no healer or no party is left";
             case Verdict::FellGap:     return "the tank was out of the fight in between";
             default:                   return "";
         }
