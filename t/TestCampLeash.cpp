@@ -49,6 +49,9 @@ namespace
     {
         std::vector<Enemy> enemies;
         bool  leashed = true;
+        bool  arrives = true;  // false: the tank goes to an enemy that will not come
+        float anchor = 0.0f;   // what the leash holds to
+        bool  healerDead = false;
         uint32 now = 1000;
         float tank = 0.0f;
         float farthest = 0.0f;
@@ -63,7 +66,7 @@ namespace
             for (std::size_t i = 0; i < enemies.size(); ++i)
                 enemies[i].id = i + 1;
             if (leashed)
-                leash = DcCampLeash::Arm(now);
+                leash = DcCampLeash::Arm(now, arrives);
         }
 
         int Sleeping() const
@@ -77,11 +80,13 @@ namespace
             now += TICK;
             DcCampLeash::Inputs in;
             in.nowMs = now;
+            in.tankToCamp = std::fabs(tank - anchor);
+            in.alone = healerDead;
             for (Enemy const& e : enemies)
             {
                 if (e.asleep)
                     continue;
-                float const d = std::fabs(e.at);
+                float const d = std::fabs(e.at - anchor);
                 in.foes.push_back({e.id, std::max(e.hp, 0.0f), d, e.alive()});
                 if (!e.alive())
                     continue;
@@ -92,16 +97,16 @@ namespace
                 DcCampLeash::Step(leash, in, LEASH) == DcCampLeash::Verdict::Hold;
             if (!hold)
                 recall = false;
-            else if (!recall && tank > LEASH)
+            else if (!recall && in.tankToCamp > LEASH)
                 recall = DcCampLeash::MayRecall(leash);
-            else if (recall && tank <= HOME)
+            else if (recall && in.tankToCamp <= HOME)
             {
                 recall = false;
                 atHome = keepsTarget ? DcCampLeash::FoeAtHome(in, LEASH) : 0;
             }
 
             if (recall)
-                tank -= RUN;
+                tank += (tank > anchor ? -1.0f : 1.0f) * RUN;
             else
                 Chase();
             farthest = std::max(farthest, tank);
@@ -220,7 +225,7 @@ TEST(DcCampLeashHall, ACasterThatKeepsAwayIsReachedInTheEnd)
 
 TEST(DcCampLeash, FallsForTheRestOfTheFightWhenNoHealthIsLost)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(1000);
+    DcCampLeash::State s = DcCampLeash::Arm(1000, true);
     EXPECT_EQ(Step(s, Fight(2000, 200.0f)), DcCampLeash::Verdict::Hold);
     EXPECT_EQ(Step(s, Fight(3000, 190.0f)), DcCampLeash::Verdict::Hold);
     uint32 t = 3000;
@@ -236,7 +241,7 @@ TEST(DcCampLeash, FallsForTheRestOfTheFightWhenNoHealthIsLost)
 // An enemy that joins raises the sum. That is not a blow.
 TEST(DcCampLeash, AJoinerIsNotProgress)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     DcCampLeash::Verdict v = DcCampLeash::Verdict::Hold;
     for (uint32 t = 1000; t <= DcCampLeash::STALL_MS + 1000; t += 1000)
     {
@@ -252,7 +257,7 @@ TEST(DcCampLeash, AJoinerIsNotProgress)
 // A follower dies, and what beat it is on nobody for a moment. No blow was struck.
 TEST(DcCampLeash, AnAttackerOffTheListForAMomentIsNotProgress)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     DcCampLeash::Verdict v = DcCampLeash::Verdict::Hold;
     for (uint32 t = 1000; t <= DcCampLeash::STALL_MS + 1000; t += 1000)
     {
@@ -268,7 +273,7 @@ TEST(DcCampLeash, AnAttackerOffTheListForAMomentIsNotProgress)
 
 TEST(DcCampLeash, AnEnemyThatDiesIsProgress)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     DcCampLeash::Inputs in;
     in.foes = {{1, 100.0f, 4.0f, true}, {2, 1.0f, 4.0f, true}};
     in.nowMs = 1000;
@@ -287,7 +292,7 @@ TEST(DcCampLeash, AnEnemyThatDiesIsProgress)
 // at a time. The slow one is still coming.
 TEST(DcCampLeash, AnEnemyStillWalkingUpIsProgressThoughANearerOneStands)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     float at = 60.0f;
     for (uint32 t = 100; t <= 15000; t += 100, at -= 0.25f)
     {
@@ -301,7 +306,7 @@ TEST(DcCampLeash, AnEnemyStillWalkingUpIsProgressThoughANearerOneStands)
 // One that walks about inside the tank's reach is not coming, it is here.
 TEST(DcCampLeash, AStepInsideTheReachIsNotProgress)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     DcCampLeash::Verdict v = DcCampLeash::Verdict::Hold;
     float at = 18.0f;
     for (uint32 t = 1000; t <= DcCampLeash::STALL_MS + 1000; t += 1000, at -= 1.5f)
@@ -311,7 +316,7 @@ TEST(DcCampLeash, AStepInsideTheReachIsNotProgress)
 
 TEST(DcCampLeash, FallsWhenTheTankIsCalledHomeTooOften)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     for (uint32 i = 0; i < DcCampLeash::MAX_RECALLS; ++i)
         EXPECT_TRUE(DcCampLeash::MayRecall(s));
     EXPECT_FALSE(DcCampLeash::MayRecall(s));
@@ -358,7 +363,7 @@ TEST(DcCampLeashHall, ATankThatWillNotStayIsLetGoWithinSeconds)
 // The healer beaten out there: the tank goes at once, and is held again afterwards.
 TEST(DcCampLeash, AFollowerBeatenOutOfReachLetsTheTankGo)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     uint32 t = 0;
     float hp = 1000.0f;
     auto step = [&](bool beaten)
@@ -400,7 +405,7 @@ TEST(DcCampLeash, OnlyABeatingOutOfReachCounts)
 
 TEST(DcCampLeash, EndsWithItsTimeHoweverTheFightGoes)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     float hp = 100000.0f;
     uint32 t = 1000;
     for (; t <= DcCampLeash::MAX_MS; t += 1000)
@@ -411,7 +416,7 @@ TEST(DcCampLeash, EndsWithItsTimeHoweverTheFightGoes)
 // The phase can outlive the fight. A tank that has walked on is not hauled back.
 TEST(DcCampLeash, ALaterFightIsNotHeldByAnEarlierCamp)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     EXPECT_EQ(Step(s, Fight(1000, 90.0f)), DcCampLeash::Verdict::Hold);
     EXPECT_EQ(Step(s, Fight(1000 + DcCampLeash::GAP_MS + 1, 80.0f)),
               DcCampLeash::Verdict::FellGap);
@@ -419,7 +424,7 @@ TEST(DcCampLeash, ALaterFightIsNotHeldByAnEarlierCamp)
 
 TEST(DcCampLeash, NobodyFightingHoldsNobody)
 {
-    DcCampLeash::State s = DcCampLeash::Arm(0);
+    DcCampLeash::State s = DcCampLeash::Arm(0, true);
     DcCampLeash::Inputs in;
     in.nowMs = 500;
     EXPECT_EQ(Step(s, in), DcCampLeash::Verdict::Yield);
@@ -428,7 +433,7 @@ TEST(DcCampLeash, NobodyFightingHoldsNobody)
 TEST(DcCampLeash, SurvivesTheClockGoingRound)
 {
     uint32 const start = std::numeric_limits<uint32>::max() - 500;
-    DcCampLeash::State s = DcCampLeash::Arm(start);
+    DcCampLeash::State s = DcCampLeash::Arm(start, true);
     EXPECT_EQ(Step(s, Fight(start + 1000, 90.0f)),
               DcCampLeash::Verdict::Hold);
 }
@@ -441,7 +446,7 @@ TEST(DcCampLeashContext, EveryPhaseChangeDropsIt)
                           DcPullPhase::Returning, DcPullPhase::Engage})
     {
         DcPullContext pull;
-        pull.campLeash = DcCampLeash::Arm(1000);
+        pull.campLeash = DcCampLeash::Arm(1000, true);
         pull.Transition(p, 2000);
         EXPECT_FALSE(pull.campLeash.armed) << static_cast<int>(p);
     }
@@ -451,24 +456,114 @@ TEST(DcCampLeashContext, HoldsNoFollower)
 {
     DcPullContext pull;
     pull.phase = DcPullPhase::Engage;
-    pull.campLeash = DcCampLeash::Arm(1000);
+    pull.campLeash = DcCampLeash::Arm(1000, true);
     EXPECT_FALSE(pull.AnchoredCampFight());
 }
 
-// The wiring, which no unit test can run: the arrival at camp is the one place that
-// arms it, after the phase change that would drop it, and the combat trigger lets an
-// armed one in.
-TEST(DcCampLeashWiring, ArmedAtArrivalAndReadByTheTrigger)
+// The enemy will not be dragged, so the tank goes to it, and its comrade that runs
+// behind it casts from deeper in the hall, beside the next pack.
+namespace
+{
+    Hall PlantedCasterWithACasterBehind()
+    {
+        Hall h;
+        h.anchor = 25.0f;
+        h.arrives = false;
+        h.enemies = {{0, 25.0f, 1.0f, true, 400.0f}, {0, 48.0f, 1.0f, true}};
+        Enemy sleeper;
+        sleeper.asleep = true;
+        sleeper.at = 56.0f;
+        for (int i = 0; i < 4; ++i, sleeper.at += 2.0f)
+            h.enemies.push_back(sleeper);
+        return h;
+    }
+}
+
+TEST(DcCampLeashHall, WithoutTheLeashAPlantedEnemyLeadsIntoTheNextPack)
+{
+    Hall h = PlantedCasterWithACasterBehind();
+    h.leashed = false;
+    h.Arrive();
+    h.Run(10);
+    EXPECT_LT(h.Sleeping(), 4);
+}
+
+TEST(DcCampLeashHall, APlantedEnemyIsReachedAndTheTankStaysWithIt)
+{
+    Hall h = PlantedCasterWithACasterBehind();
+    h.Arrive();
+    h.Run(10);
+    EXPECT_GT(h.tank, h.anchor - LEASH);
+    EXPECT_LE(h.farthest, h.anchor + LEASH + 2 * RUN);
+    EXPECT_GT(h.strikes, 10.0f);
+    EXPECT_EQ(h.Sleeping(), 4);
+}
+
+// On the way to it nothing calls the tank anywhere.
+TEST(DcCampLeash, DoesNotBindBeforeTheTankIsThere)
+{
+    DcCampLeash::State s = DcCampLeash::Arm(0, false);
+    DcCampLeash::Inputs in = Fight(500, 100.0f);
+    in.tankToCamp = LEASH + 8.0f;
+    EXPECT_EQ(Step(s, in), DcCampLeash::Verdict::Yield);
+    in = Fight(1000, 99.0f);
+    in.tankToCamp = LEASH - 1.0f;
+    EXPECT_EQ(Step(s, in), DcCampLeash::Verdict::Hold);
+    in = Fight(1500, 98.0f);
+    in.tankToCamp = LEASH + 8.0f;
+    EXPECT_EQ(Step(s, in), DcCampLeash::Verdict::Hold);
+}
+
+TEST(DcCampLeash, FallsWhenNoHealerOrNoPartyIsLeft)
+{
+    for (bool arrived : {true, false})
+    {
+        DcCampLeash::State s = DcCampLeash::Arm(0, arrived);
+        DcCampLeash::Inputs in = Fight(500, 100.0f);
+        in.alone = true;
+        EXPECT_EQ(Step(s, in), DcCampLeash::Verdict::FellAlone);
+        EXPECT_EQ(Step(s, Fight(1000, 90.0f)), DcCampLeash::Verdict::Off);
+    }
+}
+
+TEST(DcCampLeashContext, ArmingStartsAFreshWalkHomeAndLeavesThePartysCampAlone)
+{
+    DcPullContext pull;
+    pull.camp = Position(1.0f, 2.0f, 3.0f);
+    pull.scriptedRecall = true;
+    pull.scriptedRecallBest = 20.0f;
+    pull.ArmCampLeash(Position(30.0f, 2.0f, 3.0f), false, 1000);
+    EXPECT_TRUE(pull.campLeash.armed);
+    EXPECT_FALSE(pull.campLeash.arrived);
+    EXPECT_FLOAT_EQ(pull.campLeashAt.GetPositionX(), 30.0f);
+    EXPECT_FLOAT_EQ(pull.camp.GetPositionX(), 1.0f);
+    EXPECT_FALSE(pull.scriptedRecall);
+    EXPECT_FLOAT_EQ(pull.scriptedRecallBest, 0.0f);
+}
+
+// The wiring, which no unit test can run: a pull hands its fight to stock combat at two
+// places, at the camp and at an enemy that will not be dragged. Each arms the leash,
+// after the phase change that would drop it, and the combat trigger lets an armed one in.
+TEST(DcCampLeashWiring, ArmedWhereAPullHandsOverAndReadByTheTrigger)
 {
     auto const root = DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear";
     std::string const act =
         DcSourceScan::StripComments(DcSourceScan::ReadFile(root / "Action/DcPullActions.cpp"));
-    std::size_t const arm = act.find("DcCampLeash::Arm(");
-    ASSERT_NE(arm, std::string::npos);
-    EXPECT_EQ(act.find("DcCampLeash::Arm(", arm + 1), std::string::npos);
-    std::size_t const engage = act.rfind("DcSetPullPhase(context, DcPullPhase::Engage);", arm);
-    ASSERT_NE(engage, std::string::npos);
-    EXPECT_LT(arm - engage, 200u);
+    std::vector<std::string> armed;
+    for (std::size_t at = act.find("pull.ArmCampLeash("); at != std::string::npos;
+         at = act.find("pull.ArmCampLeash(", at + 1))
+    {
+        armed.push_back(act.substr(at, act.find(';', at) - at));
+        std::size_t const engage =
+            act.rfind("DcSetPullPhase(context, DcPullPhase::Engage);", at);
+        ASSERT_NE(engage, std::string::npos);
+        EXPECT_LT(at - engage, 200u);
+        EXPECT_NE(act.substr(engage, at - engage).find("DcCampLeashApplies("),
+                  std::string::npos);
+    }
+    ASSERT_EQ(armed.size(), 2u);
+    EXPECT_NE(armed[0].find("(camp,"), std::string::npos);
+    EXPECT_NE(armed[1].find("pulled->GetPosition()"), std::string::npos);
     EXPECT_NE(act.find("DcCampLeash::Step("), std::string::npos);
     // An enemy that stands off is in nobody's getAttackers().
     std::size_t const read = act.find("DcCampLeash::Inputs DcReadCampFight(");

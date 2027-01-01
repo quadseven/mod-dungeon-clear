@@ -2253,7 +2253,9 @@ namespace
     {
         DcCampLeash::Inputs in;
         in.nowMs = now;
+        in.tankToCamp = bot->GetExactDist(&camp);
         GuidSet seen;
+        bool healer = false;
 
         // Combat holders, not getAttackers(): that list has only those whose victim is
         // this member, so an enemy that was tagged from afar and stands off can be
@@ -2294,8 +2296,11 @@ namespace
                     member->GetMapId() != bot->GetMapId())
                     continue;
                 scanMember(member);
+                healer = healer || PlayerbotAI::IsHeal(member) ||
+                         PlayerbotAI::IsHeal(member, /*bySpec*/ true);
             }
         }
+        in.alone = !healer;
 
         for (DcCampLeash::Foe const& old : leash.foes)
         {
@@ -2501,10 +2506,11 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
     // terms of its own, because it has none of a stage's ways out of a standoff: see
     // DcCampLeashDecision.h.
     bool const ownLeash = pull.campLeash.armed && !pull.AnchoredCampFight();
+    Position const& home = ownLeash ? pull.campLeashAt : camp;
     DcCampLeash::Inputs campFight;
     if (ownLeash && phase == DcPullPhase::Engage)
     {
-        campFight = DcReadCampFight(bot, camp, pull.campLeash, now);
+        campFight = DcReadCampFight(bot, home, pull.campLeash, now);
         bool const wasRescuing = pull.campLeash.rescuing;
         DcCampLeash::Verdict const v = DcCampLeash::Step(pull.campLeash, campFight,
                                                          DC_SCRIPTED_PULL_LEASH);
@@ -2513,7 +2519,7 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
             if (!pull.campLeash.armed)
                 DC_PULL_INFO("[DC:{}] camp-leash: fell {:.1f}yd from the camp, {} -> "
                              "stock combat has the rest of this fight",
-                             bot->GetName(), bot->GetExactDist(&camp),
+                             bot->GetName(), bot->GetExactDist(&home),
                              DcCampLeash::Why(v));
             else if (pull.campLeash.rescuing && !wasRescuing)
                 DC_PULL_INFO("[DC:{}] camp-leash: a follower is beaten out of reach of "
@@ -2534,7 +2540,7 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
     {
         char const* const leashTag = ownLeash ? "camp-leash"
             : pull.scriptedStage >= 0 ? "scripted-pull" : "room-clear";
-        float const toCamp = bot->GetExactDist(&camp);
+        float const toCamp = bot->GetExactDist(&home);
         // A TANK STANDING IN FIRE IS ALLOWED TO BE OFF THE CAMP. The leash and a
         // ground-effect step-out are both right and they want different places, so
         // the leash is the one that gives — see DcInGroundEffect. It suppresses the
@@ -2649,8 +2655,8 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
                 pull.scriptedRecallBest = toCamp;
 
             bool const moved =
-                DcMoveTo(bot->GetMapId(), camp.GetPositionX(), camp.GetPositionY(),
-                         camp.GetPositionZ(), /*idle*/ false, /*react*/ false,
+                DcMoveTo(bot->GetMapId(), home.GetPositionX(), home.GetPositionY(),
+                         home.GetPositionZ(), /*idle*/ false, /*react*/ false,
                          /*normal_only*/ false, /*exact_waypoint*/ false,
                          MovementPriority::MOVEMENT_COMBAT);
             // Same starvation the drag-back guards against, and the recall needs it
@@ -3033,11 +3039,7 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
         DcLatchRoomCampFight(bot, context, pull);
         DcSetPullPhase(context, DcPullPhase::Engage);
         if (DcCampLeashApplies(bot, pull))
-        {
-            pull.campLeash = DcCampLeash::Arm(now);
-            pull.scriptedRecall = false;
-            pull.scriptedRecallBest = 0.0f;
-        }
+            pull.ArmCampLeash(camp, /*arrived*/ true, now);
         DC_PULL_INFO("[DC:{}] advanced-pull: at camp ({:.1f}yd) -> engaging, party "
                      "released", bot->GetName(), dist);
         return false;
@@ -3122,6 +3124,10 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
                 ? now - pull.packPlantedSince : 0u;
 
             DcSetPullPhase(context, DcPullPhase::Engage);
+            // The tank goes to the enemy, and no further: where it stands, its
+            // neighbours stand too.
+            if (DcCampLeashApplies(bot, pull))
+                pull.ArmCampLeash(pulled->GetPosition(), /*arrived*/ false, now);
             DC_PULL_INFO("[DC:{}] advanced-pull: {} has no combat movement (held "
                          "{} ms) — it cannot be dragged, so the drag is abandoned at "
                          "{:.1f}yd from camp -> engaging it where it stands, party "
