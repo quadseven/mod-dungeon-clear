@@ -21,6 +21,8 @@
  *     (4 args; skips client-controlled    allowClientControlled = false);
  *     players, MoveKnockbackFromFor-      see DcCoreCompat::MoveKnockbackFrom
  *     Player does not)
+ *   WorldSession::SetCurrentVendor      SetCurrentVendor(guid, entry); see
+ *     (entry)                             DcCoreCompat::SetCurrentVendor
  *
  * Everything that has a spelling valid on both cores uses it and is not
  * mentioned here. What remains is detected by mod-dungeon-clear.cmake, which
@@ -72,6 +74,20 @@ namespace DcCoreCompat
             player->GetSpellHistory()->ResetAllCooldowns();
         else
             player->RemoveAllSpellCooldown();
+    }
+
+    // The vendor whose list a session has open. The newer core remembers which
+    // creature sent the list beside the entry of the list; the deployed one keeps
+    // the entry alone. An empty guid and entry 0 close it on both.
+    template <typename SessionType, typename GuidType>
+    void SetCurrentVendor(SessionType* session, GuidType const& vendor, uint32 entry)
+    {
+        if (!session)
+            return;
+        if constexpr (requires { session->SetCurrentVendor(vendor, entry); })
+            session->SetCurrentVendor(vendor, entry);
+        else
+            session->SetCurrentVendor(entry);
     }
 
     namespace Detail

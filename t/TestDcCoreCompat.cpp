@@ -159,3 +159,40 @@ TEST(DcCoreCompatCooldown, ResetFallsBackToLegacyPlayerMethod)
     DcCoreCompat::RemoveAllSpellCooldowns(static_cast<FakePlayerWithLegacyReset*>(nullptr));
     EXPECT_EQ(player.removed, 1);
 }
+
+namespace
+{
+    // The newer core: the creature that sent the list, and the entry of the list.
+    struct FakeNewVendorSession
+    {
+        int vendor = -1;
+        uint32 entry = 99;
+        void SetCurrentVendor(int guid, uint32 vendorEntry) { vendor = guid; entry = vendorEntry; }
+    };
+
+    // The deployed core: the entry alone.
+    struct FakeOldVendorSession
+    {
+        uint32 entry = 99;
+        void SetCurrentVendor(uint32 vendorEntry) { entry = vendorEntry; }
+    };
+}
+
+TEST(DcCoreCompatVendor, AVendorsListIsOpenedAndClosedOnBothCores)
+{
+    FakeNewVendorSession fresh;
+    DcCoreCompat::SetCurrentVendor(&fresh, 7, 9499);
+    EXPECT_EQ(fresh.vendor, 7);
+    EXPECT_EQ(fresh.entry, 9499u);
+    DcCoreCompat::SetCurrentVendor(&fresh, 0, 0);
+    EXPECT_EQ(fresh.vendor, 0);
+    EXPECT_EQ(fresh.entry, 0u);
+
+    FakeOldVendorSession old;
+    DcCoreCompat::SetCurrentVendor(&old, 7, 9499);
+    EXPECT_EQ(old.entry, 9499u);
+    DcCoreCompat::SetCurrentVendor(&old, 0, 0);
+    EXPECT_EQ(old.entry, 0u);
+
+    DcCoreCompat::SetCurrentVendor(static_cast<FakeOldVendorSession*>(nullptr), 7, 9499);
+}
