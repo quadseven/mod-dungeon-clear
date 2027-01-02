@@ -2207,6 +2207,52 @@ TEST(DungeonEventConditional, StatusPublisherReportsScriptedEventSwimAndPlanning
     }
 }
 
+// Progress freshness guards DcStatusPublisher against naming a finished or
+// lapsed conditional event whose eventId stayed set in ConditionalEventProgress.
+TEST(DungeonEventConditional, StatusPublisherIgnoresStaleOrFinishedEventProgress)
+{
+    using DcStatusPhaseDecision::Classify;
+    using DcStatusPhaseDecision::Inputs;
+    using DcStatusPhaseDecision::IsEventProgressFresh;
+    using DcStatusPhaseDecision::Status;
+
+    constexpr uint32_t kStaleGapMs = 20000u;
+
+    // Active step within the stale gap is fresh (including exact boundary).
+    EXPECT_TRUE(IsEventProgressFresh(/*eventId*/ 1u, /*elapsed*/ 0u, kStaleGapMs,
+                                     /*stepIndex*/ 0u, /*stepCount*/ 2u));
+    EXPECT_TRUE(IsEventProgressFresh(/*eventId*/ 1u, /*elapsed*/ kStaleGapMs, kStaleGapMs,
+                                     /*stepIndex*/ 1u, /*stepCount*/ 2u));
+
+    // Zero eventId, elapsed past stale gap, or finished stepIndex (>= stepCount)
+    // must all report not fresh.
+    EXPECT_FALSE(IsEventProgressFresh(/*eventId*/ 0u, /*elapsed*/ 0u, kStaleGapMs,
+                                      /*stepIndex*/ 0u, /*stepCount*/ 2u));
+    EXPECT_FALSE(IsEventProgressFresh(/*eventId*/ 1u, /*elapsed*/ kStaleGapMs + 1u, kStaleGapMs,
+                                      /*stepIndex*/ 0u, /*stepCount*/ 2u));
+    EXPECT_FALSE(IsEventProgressFresh(/*eventId*/ 1u, /*elapsed*/ 100u, kStaleGapMs,
+                                      /*stepIndex*/ 2u, /*stepCount*/ 2u));
+    EXPECT_FALSE(IsEventProgressFresh(/*eventId*/ 1u, /*elapsed*/ 100u, kStaleGapMs,
+                                      /*stepIndex*/ 0u, /*stepCount*/ 0u));
+
+    // When freshness is false, DcStatusPublisher leaves runningEventName empty
+    // so a stale phase == "event" falls through instead of claiming the old event.
+    Inputs in;
+    in.phase = "event";
+    in.runningEventName =
+        IsEventProgressFresh(/*eventId*/ 1u, /*elapsed*/ kStaleGapMs + 1u, kStaleGapMs,
+                             /*stepIndex*/ 0u, /*stepCount*/ 1u)
+            ? "Ring the Gong of Bethekk"
+            : "";
+    in.hasNextBoss = true;
+    in.bossName = "High Priestess Arlokk";
+    in.routeReady = true;
+    in.isMoving = true;
+    Status const st = Classify(in);
+    EXPECT_EQ(st.state, "moving");
+    EXPECT_EQ(st.detail, "En route to High Priestess Arlokk.");
+}
+
 // Raid muster and wipe chat lines must contain a valid UTF-8 em dash (U+2014,
 // E2 80 94), never the double-encoded mojibake sequence (C3 A2 C2 80 C2 94).
 TEST(DungeonEventConditional, ChatMessagesHaveNoDoubleEncodedEmDashMojibake)

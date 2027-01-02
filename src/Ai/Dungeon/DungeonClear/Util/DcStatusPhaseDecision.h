@@ -6,6 +6,8 @@
 #ifndef _PLAYERBOT_DCSTATUSPHASEDECISION_H
 #define _PLAYERBOT_DCSTATUSPHASEDECISION_H
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 
 // Pure decision helper for DcStatusPublisher::BuildStatusPayload's navigation
@@ -14,6 +16,15 @@
 // movement flag onto the addon's (state, detail) pair.
 namespace DcStatusPhaseDecision
 {
+    // Pure freshness check matching DungeonEventExecutor::IsProgressFresh:
+    // true only when an eventId is set, Drive ran within staleGapMs, and
+    // stepIndex is still within the event's step count.
+    inline bool IsEventProgressFresh(uint32_t eventId, uint32_t elapsedSinceDriveMs,
+                                     uint32_t staleGapMs, uint32_t stepIndex,
+                                     std::size_t stepCount)
+    {
+        return eventId != 0u && elapsedSinceDriveMs <= staleGapMs && stepIndex < stepCount;
+    }
     struct Inputs
     {
         std::string phase;
