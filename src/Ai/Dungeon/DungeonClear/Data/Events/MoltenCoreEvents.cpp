@@ -49,7 +49,7 @@
 // fear chaos and Ragnaros knockback/submerge inefficiency. Muster refinement
 // for the pre-gossip stage (the Plan C muster arms at BOSS anchors, so the
 // summon objective itself gets only the ordinary between-pulls readiness plus
-// the leading dwell below) is deliberately left to live iteration.
+// the leading gathering and dwell below) is deliberately left to live iteration.
 
 namespace
 {
@@ -87,7 +87,7 @@ namespace
 
 void RegisterMoltenCoreEvents(std::vector<DungeonEvent>& out)
 {
-    // Summon Ragnaros: dwell so the raid closes up at the anchor, gossip the
+    // Summon Ragnaros: gather the raid at the anchor, dwell so it closes up, gossip the
     // friendly Majordomo (menu 4108 option 0 — the only option he offers
     // there), then hold through the ~48s scripted intro until Ragnaros is a
     // live unit. He zone-pulls the raid himself when the RP ends, which arms
@@ -99,6 +99,19 @@ void RegisterMoltenCoreEvents(std::vector<DungeonEvent>& out)
     ev.activation = EventActivation::Anchored;
     ev.orderIndex = 9;
     ev.required = true;
+
+    // The gossip cannot be taken back: Ragnaros comes and pulls whoever is there. The
+    // readiness floors count only who is inside, so a leader who came back first from
+    // a wipe would call him with a handful. Bounded well under five minutes, for a
+    // caller may take a leader that stands still that long for stuck, and the intro
+    // after the gossip is another minute and more without a step.
+    EventStep gather;
+    gather.kind = EventStepKind::Wait;
+    gather.gatherPct = 80;
+    gather.gatherYards = 60.0f;
+    gather.durationMs = 180000;
+    gather.timeoutMs = 240000;
+    ev.steps.push_back(gather);
 
     EventStep dwell;
     dwell.kind = EventStepKind::Wait;

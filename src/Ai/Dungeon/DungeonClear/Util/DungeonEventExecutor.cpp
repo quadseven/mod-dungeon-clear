@@ -991,6 +991,39 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
 
         case EventStepKind::Wait:
         {
+            if (step.gatherPct && bot)
+            {
+                uint32 here = 0;
+                uint32 members = 0;
+                if (Group* const group = bot->GetGroup())
+                {
+                    members = group->GetMembersCount();
+                    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                    {
+                        Player* const member = ref->GetSource();
+                        if (member && DcSameInstance(member, bot) && member->IsAlive() &&
+                            bot->GetDistance(member) <= step.gatherYards)
+                            ++here;
+                    }
+                }
+                uint32 const waitedMs = getMSTimeDiff(prog.stepStartMs, nowMs);
+                bool const gathered = DecideGathered(here, members, step.gatherPct);
+                if (!gathered && waitedMs < step.durationMs)
+                {
+                    if (!prog.attempts++)
+                        LOG_INFO("playerbots.dungeonclear",
+                                 "[DC:{}] event-step Wait: {} of {} are here, waiting for {} "
+                                 "percent, {}s at most",
+                                 bot->GetName(), here, members, step.gatherPct,
+                                 step.durationMs / 1000);
+                    return StepResult::Running;
+                }
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] event-step Wait: {} of {} are here after {}s -> {}",
+                         bot->GetName(), here, members, waitedMs / 1000,
+                         gathered ? "gathered, going on" : "waited long enough, going on without the rest");
+                return StepResult::Done;
+            }
             return (getMSTimeDiff(prog.stepStartMs, nowMs) >= step.durationMs)
                        ? StepResult::Done
                        : StepResult::Running;

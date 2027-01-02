@@ -91,10 +91,18 @@ TEST(DcMoltenCoreTest, SummonRagnarosEventShape)
     EXPECT_EQ(ev->activation, EventActivation::Anchored);
     EXPECT_TRUE(ev->required);
 
-    ASSERT_EQ(ev->steps.size(), 3u);
-    EXPECT_EQ(ev->steps[0].kind, EventStepKind::Wait);
+    ASSERT_EQ(ev->steps.size(), 4u);
+    EventStep const& gather = ev->steps[0];
+    EXPECT_EQ(gather.kind, EventStepKind::Wait);
+    EXPECT_EQ(gather.gatherPct, 80u);
+    EXPECT_GT(gather.gatherYards, 0.0f);
+    // Its own end comes before the step's timeout, which would fail the event.
+    EXPECT_GT(gather.timeoutMs, gather.durationMs);
 
-    EventStep const& gossip = ev->steps[1];
+    EXPECT_EQ(ev->steps[1].kind, EventStepKind::Wait);
+    EXPECT_EQ(ev->steps[1].gatherPct, 0u);
+
+    EventStep const& gossip = ev->steps[2];
     EXPECT_EQ(gossip.kind, EventStepKind::Gossip);
     EXPECT_EQ(gossip.creatureEntry, 12018u);
     EXPECT_EQ(gossip.gossipOption, 0);
@@ -103,12 +111,29 @@ TEST(DcMoltenCoreTest, SummonRagnarosEventShape)
     EXPECT_EQ(gossip.skipDoneBossSlot, 9);
     EXPECT_EQ(gossip.skipDoneEntry, 11502u);
 
-    EventStep const& wait = ev->steps[2];
+    EventStep const& wait = ev->steps[3];
     EXPECT_EQ(wait.kind, EventStepKind::WaitForSpawn);
     EXPECT_EQ(wait.creatureEntry, 11502u);
     EXPECT_TRUE(wait.wantAlive);
     // Must outlast the ~48s scripted intro.
     EXPECT_GE(wait.timeoutMs, 60000u);
+
+    // Gathering, dwell and the intro (about 78s from the gossip to the fight) together
+    // stay under five minutes without a step.
+    EXPECT_LT(gather.durationMs + ev->steps[1].durationMs + 78000u, 300000u);
+}
+
+// Who stands outside counts as missing: the share is of the whole raid, not of who is in.
+TEST(DcMoltenCoreTest, RagnarosIsNotSummonedByAHandful)
+{
+    EXPECT_FALSE(DecideGathered(17, 40, 80));
+    EXPECT_FALSE(DecideGathered(31, 40, 80));
+    EXPECT_TRUE(DecideGathered(32, 40, 80));
+    EXPECT_TRUE(DecideGathered(40, 40, 80));
+    // A raid of ten, and a leader with no group at all.
+    EXPECT_FALSE(DecideGathered(7, 10, 80));
+    EXPECT_TRUE(DecideGathered(8, 10, 80));
+    EXPECT_TRUE(DecideGathered(0, 0, 80));
 }
 
 TEST(DcMoltenCoreTest, GossipSkipWaitsForMajordomoUnlessRagnarosSummoned)

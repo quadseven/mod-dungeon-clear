@@ -3,6 +3,7 @@
  * and/or modify it under version 3 of the License, or (at your option), any later version.
  */
 
+#include "DcStrategyGate.h"
 #include "gtest/gtest.h"
 #include "Ai/Dungeon/DungeonClear/Data/FightInPlaceRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
@@ -125,6 +126,98 @@ TEST(DcHazardShatteredHallsTest, EveryTrapIsActivelyVacatedAndOvershootsItsHoldB
         // Standing on the fire does not.
         EXPECT_TRUE(DcHazardRegistry::PointInside(*t, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
     }
+}
+
+TEST(DcHazardMoltenCoreTest, NobodyRestsOnTheHotCoal)
+{
+    // Majordomo's room has a pit of coals in its middle that burns everyone
+    // within ten yards every two seconds, in a fight or not. A raid that waited
+    // there for its healers' mana burned to death: the healers spent it on the
+    // fire.
+    DcTrapHazard const* coal = DcHazardRegistry::FindTrap(409, 178164);
+    ASSERT_NE(coal, nullptr);
+    EXPECT_TRUE(DcHazardRegistry::HasAnyHazard(409));
+
+    float const x = 736.7f, y = -1176.3f, z = -118.1f;  // where it lies
+    // A raider anywhere in the fire walks out of it, and no rim of it is missed.
+    EXPECT_GE(coal->vacateRadius, 10.0f);
+    EXPECT_GT(coal->retreatSlack, coal->holdBand);
+    // The spot the raid stood on, and fifteen yards around the coals, is no
+    // place for a camp or a wait.
+    EXPECT_TRUE(DcHazardRegistry::PointInside(*coal, x, y, z, 733.0f, -1175.0f, -120.0f));
+    EXPECT_TRUE(DcHazardRegistry::PointInside(*coal, x, y, z, x + 14.9f, y, -119.0f));
+    // The way out ends on ground that is clean by the same row, or every way
+    // out is refused.
+    float const aim = coal->vacateRadius + coal->retreatSlack;
+    EXPECT_FALSE(DcHazardRegistry::PointInside(*coal, x, y, z, x + aim, y, -119.0f));
+    // Majordomo's own place stays open to the fight.
+    EXPECT_FALSE(DcHazardRegistry::PointInside(*coal, x, y, z, 759.5f, -1173.4f, -119.0f));
+}
+
+TEST(DcHazardMoltenCoreTest, TheRewardLiesOutsideTheFire)
+{
+    // The chest Majordomo leaves stands some 17 yards from the coals. Whoever opens
+    // it, from any side, is neither in the fire nor told to walk out of it.
+    DcTrapHazard const* coal = DcHazardRegistry::FindTrap(409, 178164);
+    ASSERT_NE(coal, nullptr);
+    float const x = 736.65f, y = -1176.32f, z = -118.1f;
+    float const chestX = 751.893f, chestY = -1184.72f, chestZ = -118.249f;
+    EXPECT_FALSE(DcHazardRegistry::PointInside(*coal, x, y, z, chestX, chestY, chestZ));
+    float const reach = 5.0f;  // how near a chest wants its opener
+    float const away = std::sqrt((chestX - x) * (chestX - x) + (chestY - y) * (chestY - y));
+    EXPECT_GT(away - reach, coal->vacateRadius);
+    EXPECT_GT(away - reach, 10.0f);
+}
+
+TEST(DcHazardMoltenCoreTest, TheRoadGoesRoundTheHotCoal)
+{
+    // Stepping out of the fire outranks walking on. A road through the coals
+    // would send its walker back out at the rim for good, so the router is taxed
+    // off them: there is floor on every side.
+    DcTrapHazard const* coal = DcHazardRegistry::FindTrap(409, 178164);
+    ASSERT_NE(coal, nullptr);
+    float const x = 736.65f, y = -1176.32f;
+    float const aim = coal->vacateRadius + coal->retreatSlack;
+    for (int deg = 0; deg < 360; deg += 5)
+    {
+        float const c = std::cos(deg * 3.14159265f / 180.0f);
+        float const s = std::sin(deg * 3.14159265f / 180.0f);
+        // Taxed wherever a walker would be turned back...
+        float const band = coal->vacateRadius + coal->holdBand;
+        EXPECT_GT(DcNavPenaltyRegistry::PenaltyAt(409, x + band * c, y + band * s, -119.0f), 1.0f);
+        // ...and free where the step-away ends. The tax is off for a road that
+        // starts inside it, so ending in it would lead straight back through.
+        EXPECT_FLOAT_EQ(DcNavPenaltyRegistry::PenaltyAt(409, x + aim * c, y + aim * s, -119.0f), 1.0f);
+    }
+    // Cheaper than a shortcut nobody can walk, like every hazard.
+    EXPECT_LT(DcNavPenaltyRegistry::PenaltyAt(409, x, y, -119.0f),
+              DcNavPenaltyRegistry::PenaltyAt(229, -126.1f, -390.3f, 44.4f));
+    // Majordomo's place, the way into the room, and his hall far below.
+    EXPECT_FLOAT_EQ(DcNavPenaltyRegistry::PenaltyAt(409, 759.5f, -1173.4f, -119.0f), 1.0f);
+    EXPECT_FLOAT_EQ(DcNavPenaltyRegistry::PenaltyAt(409, 701.0f, -1118.0f, -139.0f), 1.0f);
+    EXPECT_FLOAT_EQ(DcNavPenaltyRegistry::PenaltyAt(409, 848.9f, -812.9f, -229.6f), 1.0f);
+}
+
+TEST(DcHazardMoltenCoreTest, TheStepAwayOutlivesTheEndOfARun)
+{
+    // The raid closed up on the coals AFTER the run had given up. What carries
+    // the step-away is on for every raider inside an instance; whether a run is
+    // going is no input of that decision.
+    DcStrategyGate::Plan const inside = DcStrategyGate::MakePlan(true, true, true, false, false);
+    EXPECT_TRUE(inside.nonCombat == DcStrategyGate::Action::None);
+    EXPECT_TRUE(inside.combat == DcStrategyGate::Action::None);
+    EXPECT_FALSE(inside.teardown);
+
+    // Nor does the trigger itself ask for a run.
+    std::string const code = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Trigger/DungeonClearTriggers.cpp"));
+    std::size_t const from = code.find("bool DungeonClearHazardVacateTrigger::IsActive()");
+    ASSERT_NE(from, std::string::npos);
+    std::string const body = code.substr(from, code.find("\n}", from) - from);
+    EXPECT_NE(body.find("NearestVacate"), std::string::npos);
+    EXPECT_EQ(body.find("nabled"), std::string::npos);
+    EXPECT_EQ(body.find("DcRun"), std::string::npos);
+    EXPECT_EQ(body.find("PartyTank"), std::string::npos);
 }
 
 TEST(DcHazardShatteredHallsTest, TrapGeometryUsesTheSamePrimitives)
