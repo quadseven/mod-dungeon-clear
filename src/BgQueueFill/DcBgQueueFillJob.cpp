@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "Util/DcPlayerbotsConfig.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 

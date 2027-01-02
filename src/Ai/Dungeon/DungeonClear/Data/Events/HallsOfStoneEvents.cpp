@@ -7,6 +7,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
 
 #include "Creature.h"
+#include "GameObject.h"
 #include "InstanceScript.h"  // EncounterState (DONE) — the escort step's data gate
 #include "Player.h"
 #include "Playerbots.h"

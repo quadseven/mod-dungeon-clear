@@ -29,6 +29,7 @@
 #include "StringFormat.h"
 #include "Util/DcPlayerbotsConfig.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 #include "AiFactory.h"
 #include "Playerbots.h"

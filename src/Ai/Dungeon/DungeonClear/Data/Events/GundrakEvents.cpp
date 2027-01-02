@@ -7,6 +7,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
 
 #include "Creature.h"
+#include "GameObject.h"
 #include "Player.h"
 #include "Playerbots.h"
 #include "SharedDefines.h"

@@ -62,6 +62,7 @@
 #include "ServerFacade.h"
 #include "Timer.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
