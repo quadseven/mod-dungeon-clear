@@ -1121,6 +1121,26 @@ namespace DungeonClearMath
         return timeoutMs && c.idleMs > timeoutMs;
     }
 
+    // How far from the boss the room-clear driver may roam: the room or the orbit ring,
+    // whichever is wider, plus a buffer. `laneStand` is how far from the boss the stand
+    // spot of the pack being pulled lies, below zero for none.
+    inline float RoomWindow(float roomRadius, float orbit, float buffer, float laneStand)
+    {
+        return std::max({roomRadius, orbit, laneStand}) + buffer;
+    }
+
+    // Whether the tank counts as in the boss's room this tick. It comes in by path: a
+    // chamber one wall over is near in a straight line and a long walk away. Once in, it
+    // is in until it leaves the window. Asking for the path again on every tick made a
+    // detour inside the room read as leaving it: on the walk to a pack's stand spot the
+    // room emptied, the pull was dropped, the tank went back to the boss, and the give-up
+    // clock started over each time (Lower Blackrock Spire, War Master Voone).
+    // A raid keeps being asked by path: its own clock stands still outside the room.
+    inline bool InBossRoom(bool wasIn, bool reachedByPath, bool insideWindow, bool raid)
+    {
+        return reachedByPath || (wasIn && insideWindow && !raid);
+    }
+
     // The room clear's two-stage give-up (pure). One no-progress timeout is not the
     // end of a room clear: the first one only means "stop holding oversize packs and
     // pull them with the set-up maneuver" (the planner already does that once

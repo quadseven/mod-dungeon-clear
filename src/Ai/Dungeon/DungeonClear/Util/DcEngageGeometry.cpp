@@ -15,6 +15,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/RouteSweepRegistry.h"
 #include "Ai/Dungeon/DungeonClear/DcApproachState.h"
+#include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include <algorithm>
@@ -993,6 +994,24 @@ namespace
             !path.empty() && std::fabs(path.back().z - bz) <= DC_Z_LEVEL_TOLERANCE,
             gen.getPathLength(), range, bot->IsWithinLOSInMap(live));
     }
+
+    // How far from `live` the stand spot of the pack being pulled lies, below zero for
+    // none: no lane, a dead pack, one of another boss's room, or a raid.
+    float LaneStandFromBoss(Player* bot, AiObjectContext* ctx, RoomAggroBoss const& room,
+                            Creature* live)
+    {
+        // A wanderer may stand this far outside the room's radius and still be its pack.
+        constexpr float kWander = 5.0f;
+        if (!live || !bot->GetMap() || bot->GetMap()->IsRaid())
+            return -1.0f;
+        DcPullContext const& pull = ctx->GetValue<DcPullContext&>(DcKey::PullContext)->Get();
+        if (!pull.laneOk || pull.laneTarget.IsEmpty())
+            return -1.0f;
+        Unit* const pack = ObjectAccessor::GetUnit(*bot, pull.laneTarget);
+        if (!pack || !pack->IsAlive() || live->GetExactDist(pack) > room.radius + kWander)
+            return -1.0f;
+        return live->GetExactDist2d(&pull.laneStand);
+    }
 }
 
 bool DcEngageGeometry::IsAtBossEngage(Player* bot, AiObjectContext* ctx,
@@ -1053,8 +1072,38 @@ bool DcEngageGeometry::WithinRoomClearWindow(Player* bot, AiObjectContext* ctx,
     // approach or a far-pack excursion.
     float const sphere = RoomAggroSphereRadius(bot, live);
     float const orbit = sphere + DcSettings::GetFloat(bot, "RoomAggroPartyMargin");
-    float const window = std::max(room->radius, orbit) + DC_ROOM_AGGRO_STANDOFF_BUFFER;
+    float const window = DungeonClearMath::RoomWindow(
+        room->radius, orbit, DC_ROOM_AGGRO_STANDOFF_BUFFER,
+        LaneStandFromBoss(bot, ctx, *room, live));
     return WithinBossRangeOnFloor(bot, live, bx, by, bz, window);
+}
+
+bool DcEngageGeometry::TankInBossRoom(Player* bot, AiObjectContext* ctx,
+                                      DungeonBossInfo const& boss, bool wasIn)
+{
+    if (!bot || !ctx)
+        return false;
+
+    bool const raid = bot->GetMap() && bot->GetMap()->IsRaid();
+    bool inside = false;
+    if (wasIn && !raid)
+    {
+        // The raw form, as in TankReachedRoomByPath.
+        RoomAggroBoss const* room = DcTargeting::BossRoom(bot, ctx, boss.entry);
+        Creature* live = DcTargeting::GetLiveBoss(bot, ctx, boss.entry);
+        if (room && live)
+        {
+            float const orbit = RoomAggroSphereRadius(bot, live) +
+                                DcSettings::GetFloat(bot, "RoomAggroPartyMargin");
+            inside = WithinBossRangeOnFloor(
+                bot, live, live->GetPositionX(), live->GetPositionY(), live->GetPositionZ(),
+                DungeonClearMath::RoomWindow(room->radius, orbit, DC_ROOM_AGGRO_STANDOFF_BUFFER,
+                                             LaneStandFromBoss(bot, ctx, *room, live)));
+        }
+    }
+    // The path is built only when the answer hangs on it.
+    bool const byPath = !inside && TankReachedRoomByPath(bot, ctx, boss);
+    return DungeonClearMath::InBossRoom(wasIn, byPath, inside, raid);
 }
 
 bool DcEngageGeometry::TankReachedRoomByPath(Player* bot, AiObjectContext* ctx,
@@ -1078,7 +1127,8 @@ bool DcEngageGeometry::TankReachedRoomByPath(Player* bot, AiObjectContext* ctx,
     // "in the room".
     float const sphere = RoomAggroSphereRadius(bot, live);
     float const orbit = sphere + DcSettings::GetFloat(bot, "RoomAggroPartyMargin");
-    float const window = std::max(room->radius, orbit) + DC_ROOM_AGGRO_STANDOFF_BUFFER;
+    float const window = DungeonClearMath::RoomWindow(
+        room->radius, orbit, DC_ROOM_AGGRO_STANDOFF_BUFFER, /*laneStand*/ -1.0f);
 
     // Cheap straight-line reject first: clearly outside the window either way.
     if (bot->GetDistance(bx, by, bz) >= window)

@@ -95,6 +95,7 @@ GuidVector DungeonClearRoomTrashValue::RemainingTrash()
     if (trackedBoss != room->bossEntry)
     {
         trackedBoss = room->bossEntry;
+        enteredRoom = false;
         stages = {};
         noteSent = false;
     }
@@ -125,7 +126,10 @@ GuidVector DungeonClearRoomTrashValue::RemainingTrash()
     // is ~55yd straight-line but a 170yd+ walk) — stand down with an empty set so
     // boss-travel drives, and re-arm the no-progress clock so the give-up timer
     // starts when clearing actually begins, not during the walk in.
-    if (!DcEngageGeometry::TankReachedRoomByPath(bot, context, *next))
+    // Reached once, the room stays reached until the tank leaves it (TankInBossRoom): a
+    // detour inside it is part of the clearing, and the clock runs on.
+    enteredRoom = DcEngageGeometry::TankInBossRoom(bot, context, *next, enteredRoom);
+    if (!enteredRoom)
     {
         stages.first = {};
         stages.second = {};
