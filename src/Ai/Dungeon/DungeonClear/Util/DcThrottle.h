@@ -53,9 +53,11 @@ enum class DcThrottle : uint8
     TocMoveIssue,        // the ToC driver's point move (the horse, or the tank on foot)
     OcMoveIssue,         // the Oculus rider's drake move (the vehicle base) and its giver walk
     ChessMoveIssue,      // a Karazhan chess member's walk (sideline, a piece, Echo, the chest)
+    FarFollowIssue,      // a late raider's look for the way to its tank (time only)
 
     // --- log throttles (time only) -----------------------------------------
     TransitLog,          // BwlTransitLog — one crossing telemetry line per 3s
+    FarFollowLog,        // a late raider on its way to its tank, or waiting beside it
     RazorgoreLog,        // the BWL egg-run step line
     VhTravelLog,         // VhTravelLog
     VhSinclariFlagLog,   // "in reach of Sinclari but she has no gossip flag"

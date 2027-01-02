@@ -1071,3 +1071,75 @@ TEST(DcPartyWaitTest, TheExtensionLineIsSaidOncePerWait)
     ObserveStrayGap(t, 9000u, 120.0f, 9500u);   // a new wait
     EXPECT_FALSE(t.extensionLogged);
 }
+
+// --- a raid does not end over a healer left far behind -------------------------
+
+TEST(DcPartyWaitTest, ARaidMayLeaveAFarHealerWhenMostHealersAreHere)
+{
+    using DcPartyWaitDecision::MayLeaveFarHealers;
+    // One of ten, two of eight: at most a quarter is away.
+    EXPECT_TRUE(MayLeaveFarHealers(true, 10, 1));
+    EXPECT_TRUE(MayLeaveFarHealers(true, 8, 2));
+    EXPECT_FALSE(MayLeaveFarHealers(true, 8, 3));
+    EXPECT_FALSE(MayLeaveFarHealers(true, 3, 1));
+    EXPECT_FALSE(MayLeaveFarHealers(true, 1, 1));
+    // Nobody far: nothing to leave.
+    EXPECT_FALSE(MayLeaveFarHealers(true, 10, 0));
+    // A party of five never does: one healer is all it has.
+    EXPECT_FALSE(MayLeaveFarHealers(false, 10, 1));
+}
+
+namespace
+{
+    // A raid at the ceiling, its regroup spent, one healer hundreds of yards back.
+    Inputs FarHealerOnly()
+    {
+        Inputs in = LaggingHealer();
+        in.presentAlive = 38;
+        in.rosterAlive = 38;
+        in.regroupableStrays = 0;
+        in.regroupAlreadyFired = true;
+        in.waitedMs = 180000;
+        in.onlyFarHealersShort = true;
+        return in;
+    }
+}
+
+TEST(DcPartyWaitTest, AtTheCeilingARaidGoesOnWithoutTheFarHealer)
+{
+    auto const r = Decide(FarHealerOnly());
+    EXPECT_EQ(r.outcome, Outcome::GoOn);
+    EXPECT_EQ(r.reason, Reason::FarHealerOnly);
+}
+
+TEST(DcPartyWaitTest, AFarHealerGetsTheRegroupOrderAndTheWholeClockFirst)
+{
+    Inputs in = FarHealerOnly();
+    in.waitedMs = 179999;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Wait);
+    // No order was given this wait: give it, do not leave anybody.
+    in = FarHealerOnly();
+    in.regroupAlreadyFired = false;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Regroup);
+}
+
+TEST(DcPartyWaitTest, AFarHealerWhoIsWalkingInIsWaitedForWithinTheBound)
+{
+    Inputs in = FarHealerOnly();
+    in.onlyDistanceShort = true;
+    in.straysClosing = true;
+    EXPECT_EQ(Decide(in).outcome, Outcome::Wait);
+    EXPECT_EQ(Decide(in).reason, Reason::StraysClosing);
+    // Past the bound the raid goes on; it does not end.
+    in.waitedMs = in.timeoutMs + DcPartyWaitDecision::kClosingExtensionMs;
+    EXPECT_EQ(Decide(in).outcome, Outcome::GoOn);
+    EXPECT_EQ(Decide(in).reason, Reason::FarHealerOnly);
+}
+
+TEST(DcPartyWaitTest, AFarHealerWithAnythingElseShortStillEndsTheRun)
+{
+    Inputs in = FarHealerOnly();
+    in.onlyFarHealersShort = false;
+    EXPECT_EQ(Decide(in).outcome, Outcome::EndRun);
+    EXPECT_EQ(Decide(in).reason, Reason::Timeout);
+}

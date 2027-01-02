@@ -68,6 +68,7 @@ namespace DcPartyWaitDecision
         DamageManaOnly,   // GoOn: the ceiling was reached on damage dealers' mana alone
         LaggardOnly,       // GoOn: the ceiling was reached on living members lagging within sight alone
         MixedHold,         // GoOn: the ceiling was reached on waivable mana plus members lagging in sight, together
+        FarHealerOnly,     // GoOn: a raid's ceiling was reached on healers left far behind, and most healers are here
         StraysClosing,     // Wait past the ceiling: only distance holds the party and the strays are walking in
     };
 
@@ -176,7 +177,23 @@ namespace DcPartyWaitDecision
         // the regroup distance at the ceiling, and ending the run under it threw
         // away a party that was about to be whole (quadseven/wow-overseer#3244).
         bool straysClosing = false;
+
+        // A raid would be ready this tick without its healers farther than
+        // kRegroupMaxYards from the tank, and MayLeaveFarHealers allows it. The raid
+        // quorum already goes on without a damage dealer who stands still, but one
+        // healer at the entrance held the whole raid at every wait.
+        bool onlyFarHealersShort = false;
     };
+
+    // At most one healer in this many may be left behind.
+    inline constexpr std::uint32_t kFarHealerShare = 4;
+
+    // Whether a raid may go on without `farHealers` of its `livingHealers`. Never a
+    // party, where one healer is all there is.
+    inline bool MayLeaveFarHealers(bool raid, std::uint32_t livingHealers, std::uint32_t farHealers)
+    {
+        return raid && farHealers > 0 && farHealers * kFarHealerShare <= livingHealers;
+    }
 
     // A lagging member farther than this from the tank is stuck rather than slow:
     // the regroup order is not enough and is not tried while the teleport rescue
@@ -546,6 +563,12 @@ namespace DcPartyWaitDecision
             if (in.onlyDistanceShort && in.straysClosing &&
                 in.waitedMs - in.timeoutMs < kClosingExtensionMs)
                 return verdict(Outcome::Wait, Reason::StraysClosing);
+            // A raid's healer far behind did not come in for the regroup order and is
+            // not on the way: go on without that healer (the caller remembers who)
+            // instead of ending the run for everybody. After the walk-in extension,
+            // so a healer who is coming is still waited for.
+            if (in.onlyFarHealersShort)
+                return verdict(Outcome::GoOn, Reason::FarHealerOnly);
             return verdict(Outcome::EndRun, Reason::Timeout);
         }
 
