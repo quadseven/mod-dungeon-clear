@@ -165,8 +165,8 @@ TEST(DcHazardMoltenCoreTest, TheRewardLiesOutsideTheFire)
     EXPECT_FALSE(DcHazardRegistry::PointInside(*coal, x, y, z, chestX, chestY, chestZ));
     float const reach = 5.0f;  // how near a chest wants its opener
     float const away = std::sqrt((chestX - x) * (chestX - x) + (chestY - y) * (chestY - y));
-    EXPECT_GT(away - reach, coal->vacateRadius);
-    EXPECT_GT(away - reach, 10.0f);
+    // The step-away begins at the vacate radius plus the hold band.
+    EXPECT_GT(away - reach, coal->vacateRadius + coal->holdBand);
 }
 
 TEST(DcHazardMoltenCoreTest, TheRoadGoesRoundTheHotCoal)
