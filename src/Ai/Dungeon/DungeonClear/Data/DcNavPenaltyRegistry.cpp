@@ -349,7 +349,7 @@ namespace
     // costMult 6 rather than the shortcut rows' 40: wading is slow and it hurts,
     // but it is not a place a real player cannot be, and the pit is a corridor the
     // party must cross either way. Same reasoning as the Arcatraz hazard rows.
-    constexpr std::array<DcNavPenaltyPolygon, 10> kPolygons = {{
+    constexpr std::array<DcNavPenaltyPolygon, 11> kPolygons = {{
         { 556, 15.0f, 38.0f, 40.0f, 5,
           { -233.29f, -230.34f, -209.82f, -192.94f, -192.04f },
           {  275.04f,  309.39f,  326.92f,  305.38f,  271.93f } },
@@ -380,6 +380,14 @@ namespace
         { 602, 16.0f, 22.5f, 6.0f, 8,   // Slag Furnace, EAST moat
           { 1386.0f, 1386.0f, 1358.0f, 1348.0f, 1368.0f, 1368.0f, 1348.0f, 1348.0f },
           { -122.0f, -202.0f, -202.0f, -174.0f, -170.0f, -158.0f, -154.0f, -122.0f } },
+        // Molten Core, the coals in Majordomo's room: the route half of the trap
+        // row in DcHazardRegistry. An octagon with its corners 20yd out. The tax
+        // is read at the middle of an edge, so a 15yd one still let one road in
+        // eight across; this one lets none. It ends short of the 22yd the
+        // step-away aims for, and short of Majordomo's own place.
+        { 409, -124.0f, -112.0f, 8.0f, 8,
+          { 756.65f, 750.79f, 736.65f, 722.51f, 716.65f, 722.51f, 736.65f, 750.79f },
+          { -1176.32f, -1162.18f, -1156.32f, -1162.18f, -1176.32f, -1190.46f, -1196.32f, -1190.46f } },
     }};
 
     // Even-odd ray cast — true iff (x,y) is inside the polygon's XY footprint.

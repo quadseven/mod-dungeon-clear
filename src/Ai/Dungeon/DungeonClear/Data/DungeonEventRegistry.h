@@ -359,6 +359,15 @@ struct EventStep
     bool   waitForStill{false};
 
     uint32 durationMs{0};    // Wait: dwell length
+
+    // Wait only. gatherPct > 0 makes the dwell a GATHERING: the step is done as
+    // soon as that share of the whole raid group stands alive within gatherYards of
+    // the leader, and durationMs is the longest it waits for them. Members in
+    // another place count as missing, which the readiness floors never say: those
+    // look only at who is inside. For a step that cannot be taken back.
+    uint32 gatherPct{0};
+    float  gatherYards{0.0f};
+
     uint32 timeoutMs{0};     // 0 => EventStepTimeout config default; else per-step
     // How many times a timeout on this step REWINDS the event to the nearest
     // preceding MoveTo (step 0 if none) and runs it again, before the timeout
@@ -528,6 +537,14 @@ inline BossStateGateVerdict DecideBossStateGate(uint32 state, uint32 clearMask,
     if (state < 32 && (restartMask & DcBossStateBit(state)))
         return BossStateGateVerdict::Restart;
     return BossStateGateVerdict::Hold;
+}
+
+// Gathering Wait step (pure): is the raid here? `here` is who stands alive near the
+// leader, the leader included; `members` is the whole group. Nobody to wait for (no
+// group) is gathered.
+inline bool DecideGathered(uint32 here, uint32 members, uint32 pct)
+{
+    return members == 0 || here * 100 >= members * pct;
 }
 
 // Gossip step, target not found in the approach radius (pure). Legacy steps

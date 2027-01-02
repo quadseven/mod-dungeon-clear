@@ -718,7 +718,7 @@ namespace
     // Guard (17461 normal, SmartAI on-death SetData 2) or Porung (20923 heroic,
     // boss_porung::JustDied) cancels the scout's whole scheduler — waves and
     // arrows together. See ShatteredHallsEvents.cpp, which sequences exactly that.
-    constexpr std::array<DcTrapHazard, 2> kTrapHazards = {{
+    constexpr std::array<DcTrapHazard, 3> kTrapHazards = {{
         //                   radius  zBand  vacate  hold  slack
         // Blaze — the 60s fire patch a flame arrow leaves on the gauntlet floor.
         { 540, 181915, 5.0f, 6.0f, 3.5f, 2.0f, 6.0f },
@@ -729,6 +729,14 @@ namespace
         // that has fired is gone for 120s, so there is nothing left to step off,
         // and a retreat across the Rookery would only hatch more.
         { 229, 175124, 3.0f, 4.0f, 0.0f, 2.0f, 6.0f },
+        // Hot Coal (Molten Core) — the pit in the middle of Majordomo's room,
+        // the only trap on the map and there for good. Its spell 20533 burns ten
+        // yards around every two seconds, in a fight or not, so a rest there
+        // never ends: the healers' mana goes into the fire. Nobody waits within
+        // 15yd, and whoever stands in it walks out to 22, past the 20yd tax in
+        // DcNavPenaltyRegistry that leads the road round it. The hold band is
+        // thin, because the fight with the Flamewakers goes on right beside it.
+        { 409, 178164, 15.0f, 6.0f, 10.0f, 2.0f, 12.0f },
     }};
 }
 
