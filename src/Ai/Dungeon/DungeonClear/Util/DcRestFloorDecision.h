@@ -367,6 +367,11 @@ namespace DcRestFloorDecision
     constexpr float kRaidCrowdYards  = 50.0f;
     constexpr float kRaidCrowdHeight = 15.0f;
     bool RaidCrowdNear(bool raid, bool justMet, unsigned thirdsAround);
+
+    // The same crowd, counted from the camp the head has dragged an enemy to. It has
+    // walked some thirty yards away from what stood around him, and a raid let go there
+    // runs back over them.
+    constexpr float kRaidCampCrowdYards = 80.0f;
 }
 
 #endif  // _DC_REST_FLOOR_DECISION_H

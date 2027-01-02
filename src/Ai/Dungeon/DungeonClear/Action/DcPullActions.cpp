@@ -2237,13 +2237,28 @@ namespace
     }
 
     // Does an ordinary camp fight here keep its tank on the camp? The maps where the
-    // module already reckons with a second pack beside the first, and a party, not a
-    // raid: a raid's tanks have their own rules.
-    bool DcCampLeashApplies(Player* bot, DcPullContext const& pull)
+    // module already reckons with a second pack beside the first. In a raid wherever a
+    // crowd sleeps around the camp, but only `atCamp`, for the members hold to the camp
+    // and not to an enemy that will not be dragged, and never with a boss in the fight.
+    bool DcCampLeashApplies(Player* bot, AiObjectContext* context, DcPullContext const& pull,
+                            bool atCamp)
     {
         Map* const map = bot->GetMap();
-        return map && !map->IsRaid() && !pull.bossPullback &&
-               !pull.AnchoredCampFight() && DcEngageGeometry::EnRouteSweepApplies(bot);
+        if (!map || pull.bossPullback || pull.AnchoredCampFight())
+            return false;
+        if (!map->IsRaid())
+            return DcCampLeash::Applies(false, DcEngageGeometry::EnRouteSweepApplies(bot), 0);
+        if (!atCamp)
+            return false;
+        std::vector<Unit*> holders;
+        DcTargeting::CollectCombatHolders(bot, holders);
+        for (Unit* const u : holders)
+            if (u && (DcTargeting::IsDungeonBossEntry(context, u->GetEntry()) ||
+                      DcTargeting::IsBossSummon(u)))
+                return false;
+        return DcCampLeash::Applies(
+            true, false,
+            DcPullPlanner::RaidCrowdThirds(bot, DcRestFloorDecision::kRaidCampCrowdYards));
     }
 
     // What the camp leash asks about the fight: everyone in combat with a member of
@@ -3038,8 +3053,13 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
         DcMovement::StopBot(bot, DcMovement::Stop::Soft);
         DcLatchRoomCampFight(bot, context, pull);
         DcSetPullPhase(context, DcPullPhase::Engage);
-        if (DcCampLeashApplies(bot, pull))
-            pull.ArmCampLeash(camp, /*arrived*/ true, now);
+        if (DcCampLeashApplies(bot, context, pull, /*atCamp*/ true))
+            pull.ArmCampLeash(camp, /*arrived*/ true, now, bot->GetMap()->IsRaid());
+        if (pull.HoldsRaidAtCamp())
+            DC_PULL_INFO("[DC:{}] camp-leash: a crowd sleeps around this camp -> the raid "
+                         "fights at it, tank within {:.0f}yd, members within {:.0f}yd",
+                         bot->GetName(), DC_SCRIPTED_PULL_LEASH,
+                         DC_SCRIPTED_PULL_FOLLOWER_LEASH);
         DC_PULL_INFO("[DC:{}] advanced-pull: at camp ({:.1f}yd) -> engaging, party "
                      "released", bot->GetName(), dist);
         return false;
@@ -3126,7 +3146,7 @@ bool DungeonClearPullManeuverAction::Execute(Event /*event*/)
             DcSetPullPhase(context, DcPullPhase::Engage);
             // The tank goes to the enemy, and no further: where it stands, its
             // neighbours stand too.
-            if (DcCampLeashApplies(bot, pull))
+            if (DcCampLeashApplies(bot, context, pull, /*atCamp*/ false))
                 pull.ArmCampLeash(pulled->GetPosition(), /*arrived*/ false, now);
             DC_PULL_INFO("[DC:{}] advanced-pull: {} has no combat movement (held "
                          "{} ms) — it cannot be dragged, so the drag is abandoned at "

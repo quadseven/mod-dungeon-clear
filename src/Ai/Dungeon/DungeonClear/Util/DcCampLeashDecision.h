@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "Ai/Dungeon/DungeonClear/Util/DcRestFloorDecision.h"
 #include "Define.h"
 
 // PURE kernel for the TANK'S CAMP LEASH in an ORDINARY camp fight: a trash pull with
@@ -50,8 +51,14 @@
 // any other, among the same packs. There the tank is on its way when the leash is
 // armed, so it binds from the moment the tank is there.
 //
-// Followers are not held by this, and must not be: it is a switch of its own, not
-// DcPullContext::AnchoredCampFight.
+// A party's followers are not held by this, and must not be: it is a switch of its own,
+// not DcPullContext::AnchoredCampFight.
+//
+// A RAID takes the leash where a crowd that nobody pulled stands around its camp, on any
+// map. Released there, forty run after one enemy that got away, past everything that
+// sleeps. So there it holds the members too, for as long as it holds the tank
+// (DcPullContext::HoldsRaidAtCamp), and a beaten member does not let the tank go: the
+// raid has other tanks, and the head that leaves draws the others along.
 namespace DcCampLeash
 {
     // No health lost for this long: the fight has stopped happening. The same span a
@@ -62,6 +69,11 @@ namespace DcCampLeash
     // No tick of the maneuver for this long: the tank was out of combat in between, so
     // whatever it fights now is another fight.
     inline constexpr uint32 GAP_MS = 5000;
+    // A raid's: with forty in a fight one step of the world can take seconds, and the
+    // fight is longer.
+    inline constexpr uint32 RAID_GAP_MS = 15000;
+    inline constexpr uint32 RAID_MAX_MS = 300000;
+    inline constexpr uint32 RAID_MAX_RECALLS = 20;
     // How far past the leash a tank standing on its edge still hits.
     inline constexpr float REACH = 5.0f;
     // An enemy out of reach came this much closer to the camp than ever before: it is
@@ -87,6 +99,7 @@ namespace DcCampLeash
     {
         bool   armed = false;
         bool   arrived = false;  // the tank has been inside the leash since it was armed
+        bool   raid = false;     // a raid's: it holds the members as well
         bool   rescuing = false;
         uint32 rescues = 0;
         uint32 recalls = 0;
@@ -120,13 +133,21 @@ namespace DcCampLeash
         FellAlone,
     };
 
+    // Does a camp fight take the leash? A party on the maps whose halls hold a second pack
+    // within reach, a raid by the crowd around its camp, in thirds of an elite.
+    inline bool Applies(bool raid, bool sweepMap, unsigned crowdThirds)
+    {
+        return raid ? crowdThirds > DcRestFloorDecision::kRaidPackThirds : sweepMap;
+    }
+
     // Called when the party is released: `arrived` when the tank stands on its camp with
     // the pack, not yet when it turns round to go to an enemy that will not be dragged.
-    inline State Arm(uint32 nowMs, bool arrived)
+    inline State Arm(uint32 nowMs, bool arrived, bool raid = false)
     {
         State s;
         s.armed = true;
         s.arrived = arrived;
+        s.raid = raid;
         s.armedMs = nowMs;
         s.tickMs = nowMs;
         s.progressMs = nowMs;
@@ -153,9 +174,9 @@ namespace DcCampLeash
 
         uint32 const sinceTick = in.nowMs - s.tickMs;
         s.tickMs = in.nowMs;
-        if (sinceTick > GAP_MS)
+        if (sinceTick > (s.raid ? RAID_GAP_MS : GAP_MS))
             return fall(Verdict::FellGap);
-        if (in.nowMs - s.armedMs > MAX_MS)
+        if (in.nowMs - s.armedMs > (s.raid ? RAID_MAX_MS : MAX_MS))
             return fall(Verdict::FellTime);
         if (in.alone)
             return fall(Verdict::FellAlone);
@@ -192,7 +213,7 @@ namespace DcCampLeash
         if (!s.arrived)
             return Verdict::Yield;
 
-        if (in.followerBeaten)
+        if (in.followerBeaten && !s.raid)
         {
             if (!s.rescuing && ++s.rescues > MAX_RESCUES)
                 return fall(Verdict::FellRescues);
@@ -209,7 +230,7 @@ namespace DcCampLeash
     // the leash falls instead.
     inline bool MayRecall(State& s)
     {
-        if (++s.recalls <= MAX_RECALLS)
+        if (++s.recalls <= (s.raid ? RAID_MAX_RECALLS : MAX_RECALLS))
             return true;
         s = State{};
         return false;

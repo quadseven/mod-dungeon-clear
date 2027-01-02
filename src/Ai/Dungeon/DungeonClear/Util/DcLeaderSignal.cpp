@@ -916,7 +916,8 @@ namespace
         // A boxed room-clear pull (roomCampFight) anchors its party exactly like a
         // scripted stage — see DcPullContext::AnchoredCampFight.
         DcPullContext const& pull = ctx->GetValue<DcPullContext&>(DcKey::PullContext)->Get();
-        if (!pull.AnchoredCampFight() || !pull.HasCamp())
+        // So does a raid's camp fight beside a crowd, as long as its leash holds.
+        if ((!pull.AnchoredCampFight() && !pull.HoldsRaidAtCamp()) || !pull.HasCamp())
             return nullptr;
         return &pull;
     }
