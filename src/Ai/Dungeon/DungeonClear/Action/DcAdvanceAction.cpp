@@ -1074,7 +1074,28 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
         waitIn.onlyDistanceShort = DcPartyState::IsPartyReady(bot, rest, 100000.0f, nullptr, 0.0f);
     }
 
+    // A raid only: would it be ready without the healers left far behind? Asked only
+    // at the ceiling. They are let go for the question and taken back when the answer
+    // is not to go on without them.
+    DcRunState& run = DcRun::Of(context);
+    DcPartyState::FarHealers farHealers;
+    std::vector<ObjectGuid> const letGoBefore = run.farHealersLetGo;
+    if (waitIn.timeoutMs && waitIn.waitedMs >= waitIn.timeoutMs && bot->GetMap() && bot->GetMap()->IsRaid() &&
+        !DcRezRecovery::IsPending(bot))
+    {
+        farHealers = DcPartyState::FindFarHealers(bot);
+        if (DcPartyWaitDecision::MayLeaveFarHealers(true, farHealers.livingHealers,
+                                                    static_cast<std::uint32_t>(farHealers.guids.size())))
+        {
+            run.farHealersLetGo = farHealers.guids;
+            waitIn.onlyFarHealersShort = DcPartyState::IsPartyReady(
+                bot, rest, DcPartyWaitDecision::kRegroupMaxYards, nullptr, DcPartyWaitDecision::kRegroupMaxYards);
+        }
+    }
+
     DcPartyWaitDecision::Result const verdict = DcPartyWaitDecision::Decide(waitIn);
+    if (verdict.reason != DcPartyWaitDecision::Reason::FarHealerOnly)
+        run.farHealersLetGo = letGoBefore;
 
     // Past the ceiling on the walk-in extension: say so once per wait, with the
     // gap, so a later stop can be read against it.
@@ -1142,6 +1163,15 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
                      "within {:.0f}yd of the tank for {}s",
                      bot->GetName(), appr.partyNotReadyTicks, waitIn.waitedMs, why,
                      DcPartyWaitDecision::kRegroupMaxYards, DC_STRAGGLER_WAIVER_MS / 1000);
+        }
+        else if (verdict.reason == DcPartyWaitDecision::Reason::FarHealerOnly)
+        {
+            DcPartyState::WaiveStragglers(run, nowMs);
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] between-pulls wait going on after {} ticks / {}ms without {} of {} healers, "
+                     "farther than {:.0f}yd and not coming ({}); each counts again once near the tank",
+                     bot->GetName(), appr.partyNotReadyTicks, waitIn.waitedMs, farHealers.guids.size(),
+                     farHealers.livingHealers, DcPartyWaitDecision::kRegroupMaxYards, farHealers.names);
         }
         else if (verdict.reason == DcPartyWaitDecision::Reason::MixedHold)
         {

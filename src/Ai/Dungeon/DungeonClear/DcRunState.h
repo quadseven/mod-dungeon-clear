@@ -241,6 +241,12 @@ struct DcRunState
     // kRegroupMaxYards instead of the stock spread. 0 = no waiver.
     uint32 stragglerWaivedUntilMs = 0;
 
+    // === far healers let go (leader-owned, raids only) =============================
+    // Healers the between-pulls wait went on without
+    // (DcPartyWaitDecision::Reason::FarHealerOnly). The raid quorum counts each like
+    // any other straggler until it has been within kRegroupMaxYards of the tank again.
+    std::vector<ObjectGuid> farHealersLetGo;
+
     // === post-combat rez recovery (leader-owned, written cross-bot) ===============
     // Maintained by DcRezRecovery::Evaluate — called from the (alive) leader's
     // relaxed party-died trigger and from every bot's rez-party trigger, so the

@@ -320,6 +320,23 @@ bool PartyReadyImpl(Player* bot, float minHpPct, float minMpPct, float maxSpread
     uint32 living = 0;
     uint32 meeting = 0;
 
+    // A healer the wait went on without is a straggler like any other until it has
+    // been near the tank once more.
+    PlayerbotAI* const ownAI = raid ? GET_PLAYERBOT_AI(bot) : nullptr;
+    DcRunState* const run = ownAI ? &DcRun::Of(ownAI->GetAiObjectContext()) : nullptr;
+    auto const letGo = [&](Player* member)
+    {
+        if (!run || run->farHealersLetGo.empty())
+            return false;
+        auto const it = std::find(run->farHealersLetGo.begin(), run->farHealersLetGo.end(), member->GetGUID());
+        if (it == run->farHealersLetGo.end())
+            return false;
+        if (bot->GetDistance(member) > DcPartyWaitDecision::kRegroupMaxYards)
+            return true;
+        run->farHealersLetGo.erase(it);
+        return false;
+    };
+
     for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
     {
         Player* member = ref->GetSource();
@@ -335,6 +352,7 @@ bool PartyReadyImpl(Player* bot, float minHpPct, float minMpPct, float maxSpread
                        // living-but-low member and the floors hold the tank
                        // while they eat/drink back up.
 
+        bool const left = letGo(member);
         bool const ok = memberMeetsBars(member);
         if (!raid)
         {
@@ -349,6 +367,8 @@ bool PartyReadyImpl(Player* bot, float minHpPct, float minMpPct, float maxSpread
             ++meeting;
             continue;
         }
+        if (left)
+            continue;
         if (member == bot || PlayerbotAI::IsTank(member) || PlayerbotAI::IsHeal(member))
             return false;
         if (member->isMoving())
@@ -537,6 +557,28 @@ void DcPartyState::WaiveStragglers(DcRunState& run, std::uint32_t nowMs)
 {
     uint32 const until = nowMs + DC_STRAGGLER_WAIVER_MS;
     run.stragglerWaivedUntilMs = until ? until : 1u;
+}
+
+DcPartyState::FarHealers DcPartyState::FindFarHealers(Player* bot)
+{
+    FarHealers out;
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group)
+        return out;
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* const member = ref->GetSource();
+        if (!member || !member->IsAlive() || !DcSameInstance(member, bot) || !PlayerbotAI::IsHeal(member))
+            continue;
+        ++out.livingHealers;
+        // A tank is never left, and a real player is never left behind.
+        if (member == bot || PlayerbotAI::IsTank(member) || !GET_PLAYERBOT_AI(member) ||
+            bot->GetDistance(member) <= DcPartyWaitDecision::kRegroupMaxYards)
+            continue;
+        out.guids.push_back(member->GetGUID());
+        out.names += (out.names.empty() ? "" : ", ") + member->GetName();
+    }
+    return out;
 }
 
 bool DcPartyState::DamageManaWaived(DcRunState const& run, std::uint32_t nowMs)

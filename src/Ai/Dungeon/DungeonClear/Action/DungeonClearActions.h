@@ -470,6 +470,7 @@ public:
 
 private:
     float _followRing = 0.0f;  // of the running follow, 0 = none ordered yet
+    bool _farFollowWaited = false;  // the last look for a far way ended in waiting
 };
 
 // ALL bots, non-combat — paired with DungeonClearRezPartyTrigger (which fires

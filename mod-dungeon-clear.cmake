@@ -79,6 +79,7 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestHealReposition.cpp"
             "${MOD_PATH}/t/TestCombatRegroup.cpp"
             "${MOD_PATH}/t/TestEscapeLeap.cpp"
+            "${MOD_PATH}/t/TestFarFollow.cpp"
             "${MOD_PATH}/t/TestSmartRest.cpp"
             "${MOD_PATH}/t/TestRestFloor.cpp"
             "${MOD_PATH}/t/TestLootYield.cpp"

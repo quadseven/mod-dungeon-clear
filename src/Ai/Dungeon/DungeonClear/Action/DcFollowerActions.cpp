@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -16,11 +17,15 @@
 #include <utility>
 #include <vector>
 
+#include "CellImpl.h"
 #include "Creature.h"
 #include "DBCStores.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcFarFollow.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullPlanner.h"
 #include "GameObject.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
@@ -117,6 +122,75 @@ namespace
         for (Position const& p : trail)
             window.emplace_back(p.GetPositionX(), p.GetPositionY(), p.GetPositionZ());
         return DcMovement::SplinePath(botAI, window);
+    }
+
+    // A RAIDER WHO CAME IN LATE WALKS THE WHOLE WAY TO THE TANK (DcFarFollow).
+    // True or false is the tick's answer; nullopt when the map has no way to
+    // offer, and the stock follow below has the last word as before.
+    std::optional<bool> WalkTheWayToTank(PlayerbotAI* botAI, Player* bot, Player* tank,
+                                          bool& waited)
+    {
+        // A glide in flight is left to end: the next one is looked up from there,
+        // with the leader's place and the creatures beside the way read anew.
+        if (TrailSplineRunning(bot))
+            return true;
+        if (DcRun::Of(botAI).Throttled(DcThrottle::FarFollowIssue,
+                                         DcFarFollow::LookAgainMs(waited)))
+            return false;
+        waited = false;
+
+        ChunkedPathfinder::Result const path = LongRangePathfinder::Build(
+            bot, tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ());
+        if (!path.reachable)
+            return std::nullopt;
+        std::vector<G3D::Vector3> way;
+        way.emplace_back(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        for (PathSegment const& seg : path.segments)
+        {
+            // A jump cannot be walked as a ground spline.
+            if (seg.jumpDown || seg.jumpGap)
+                break;
+            way.insert(way.end(), seg.polyline.begin(), seg.polyline.end());
+        }
+        std::vector<G3D::Vector3> glide = DcFarFollow::Glide(way, {});
+        if (glide.size() < 2)
+            return std::nullopt;
+
+        // Who stands beside this glide, living and not fighting yet, and at what
+        // range it notices this raider.
+        // (BystanderSpheres asks about the raider's own floor only.)
+        std::vector<DcFarFollow::Notice> notices;
+        std::list<Creature*> nearby;
+        float const reach = DcFarFollow::kGlideYards + DcFarFollow::kMostNoticeYards;
+        Acore::AnyUnitInObjectRangeCheck check(bot, reach);
+        Acore::CreatureListSearcher<Acore::AnyUnitInObjectRangeCheck> searcher(bot, nearby, check);
+        Cell::VisitObjects(bot, searcher, reach);
+        for (Creature* const c : nearby)
+            if (c && c->IsAlive() && !c->IsInCombat() && bot->IsHostileTo(c) && !c->IsCritter() &&
+                !c->IsTotem())
+                notices.push_back({c->GetPositionX(), c->GetPositionY(), c->GetPositionZ(),
+                                   c->GetAggroRange(bot) + DcFarFollow::kNoticeMarginYards});
+        glide = DcFarFollow::Glide(way, notices);
+        if (glide.size() < 2)
+        {
+            waited = true;
+            if (!DcRun::Of(botAI).Throttled(DcThrottle::FarFollowLog, 30000))
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] follow-tank: {:.0f}yd behind the tank and a living creature "
+                         "would notice the next steps of the way -> waiting here",
+                         bot->GetName(), bot->GetExactDist(tank));
+            return false;
+        }
+
+        Movement::PointsArray points(glide.begin(), glide.end());
+        if (!DcMovement::SplinePath(botAI, points))
+            return false;
+        if (!DcRun::Of(botAI).Throttled(DcThrottle::FarFollowLog, 30000))
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] follow-tank: {:.0f}yd behind the tank -> walking the way to it, "
+                     "{} points now",
+                     bot->GetName(), bot->GetExactDist(tank), points.size());
+        return true;
     }
 
     // A TRANSIT OWNS THE COLUMN — follow-tank stands down for it. A true return
@@ -439,6 +513,18 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
                                     tank->GetPositionZ(), false, false, /*normal_only=*/false);
         Unit* const horse = bot->GetVehicleBase();
         return moved || (horse && horse->isMoving());
+    }
+
+    // PAST SIGHT NO BRANCH BELOW HAS A WAY: the trail ends short of this raider and
+    // the stock follow asks for one straight step. It walks the way until the tank
+    // is in sight, and then follows like everybody else.
+    if (DcFarFollow::WalksTheWay(bot->GetMap() && bot->GetMap()->IsRaid(),
+                                 bot->GetExactDist2d(tank), DcPbConfig::SightDistance()))
+    {
+        followedTank = tank->GetGUID();
+        DcFollowerLifecycle::MarkFollowing(bot->GetGUID());
+        if (std::optional<bool> const walked = WalkTheWayToTank(botAI, bot, tank, _farFollowWaited))
+            return *walked;
     }
 
     // In DYNAMIC pull mode, trail the tank at a lag distance while it scouts toward

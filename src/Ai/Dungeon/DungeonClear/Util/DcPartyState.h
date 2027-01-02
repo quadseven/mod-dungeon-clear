@@ -8,8 +8,10 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "DcPartyWaitDecision.h"
+#include "ObjectGuid.h"
 #include "DcRestFloorDecision.h"
 
 class AiObjectContext;
@@ -192,6 +194,16 @@ public:
     // member past that range holds the gate as before.
     static bool StragglerWaived(DcRunState const& run, std::uint32_t nowMs);
     static void WaiveStragglers(DcRunState& run, std::uint32_t nowMs);
+
+    // The living bot healers in the leader's instance farther than kRegroupMaxYards
+    // from it, and how many living healers there are in all.
+    struct FarHealers
+    {
+        std::vector<ObjectGuid> guids;
+        std::string names;
+        std::uint32_t livingHealers = 0;
+    };
+    static FarHealers FindFarHealers(Player* bot);
 
     // IsPartyReady / DescribePartyNotReady against a RestGate: the same walk,
     // with per-member floors when the gate is `scaled`. Every caller that got a
