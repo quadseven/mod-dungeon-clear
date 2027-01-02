@@ -559,7 +559,7 @@ void DcPartyState::WaiveStragglers(DcRunState& run, std::uint32_t nowMs)
     run.stragglerWaivedUntilMs = until ? until : 1u;
 }
 
-std::uint32_t DcPartyState::FindFarHealers(Player* bot, std::vector<Player*>& far)
+std::uint32_t DcPartyState::FindFarHealers(Player* bot, std::vector<Player*>& farHealers)
 {
     std::uint32_t livingHealers = 0;
     Group* const group = bot ? bot->GetGroup() : nullptr;
@@ -575,7 +575,7 @@ std::uint32_t DcPartyState::FindFarHealers(Player* bot, std::vector<Player*>& fa
         if (member == bot || PlayerbotAI::IsTank(member) || !GET_PLAYERBOT_AI(member) ||
             bot->GetDistance(member) <= DcPartyWaitDecision::kRegroupMaxYards)
             continue;
-        far.push_back(member);
+        farHealers.push_back(member);
     }
     return livingHealers;
 }

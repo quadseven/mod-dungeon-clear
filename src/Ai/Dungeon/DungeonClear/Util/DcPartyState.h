@@ -196,7 +196,7 @@ public:
 
     // The living bot healers in the leader's instance farther than kRegroupMaxYards
     // from it. Returns how many living healers there are in all.
-    static std::uint32_t FindFarHealers(Player* bot, std::vector<Player*>& far);
+    static std::uint32_t FindFarHealers(Player* bot, std::vector<Player*>& farHealers);
 
     // IsPartyReady / DescribePartyNotReady against a RestGate: the same walk,
     // with per-member floors when the gate is `scaled`. Every caller that got a
