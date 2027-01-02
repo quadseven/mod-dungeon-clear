@@ -60,6 +60,8 @@ private:
     uint32 trackedBoss = 0;
     DungeonClearMath::RoomClearStages stages;
     bool   noteSent = false;
+    // The tank has reached this boss's room and not left it since (TankInBossRoom).
+    bool   enteredRoom = false;
     // Last kept-count we emitted the exclusion-breakdown diagnostic for; the log
     // fires only on a change. SIZE_MAX so the first computation always logs.
     size_t lastLoggedKept = static_cast<size_t>(-1);

@@ -431,6 +431,11 @@ public:
     static bool TankReachedRoomByPath(Player* bot, AiObjectContext* ctx,
                                       DungeonBossInfo const& boss);
 
+    // Whether the tank counts as in the boss's room, given that it did last time
+    // (`wasIn`): it comes in by path and leaves by distance (DungeonClearMath::InBossRoom).
+    static bool TankInBossRoom(Player* bot, AiObjectContext* ctx,
+                               DungeonBossInfo const& boss, bool wasIn);
+
     // True when `u` is a creature that fights at RANGE — a caster or a physical
     // ranged attacker — and will therefore stand and shoot/cast from afar instead
     // of running to melee. Used by the advanced-pull camp placer to decide whether

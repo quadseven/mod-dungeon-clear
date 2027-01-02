@@ -3379,6 +3379,70 @@ TEST(DungeonClearRoomClearStagesTest, FirstTimeoutAllowsOversizeButKeepsTheRoomC
     EXPECT_FALSE(s.finished);
 }
 
+// --- InBossRoom / RoomWindow (a room once entered stays entered) -------------
+// Lower Blackrock Spire, War Master Voone: the last pack stood 18.8yd from him and its
+// stand spot 23yd to 40yd. On the walk there the path to the boss grew longer than the
+// window, the room read as not reached, its set emptied, the pull was dropped and the tank
+// walked back to the boss, for 14 minutes. Each time the give-up clock started over.
+
+using DungeonClearMath::InBossRoom;
+using DungeonClearMath::RoomWindow;
+
+TEST(DungeonClearBossRoomTest, ADetourInsideTheRoomIsNotLeavingIt)
+{
+    EXPECT_TRUE(InBossRoom(/*wasIn*/ true, /*reachedByPath*/ false, /*insideWindow*/ true,
+                           /*raid*/ false));
+}
+
+TEST(DungeonClearBossRoomTest, ARoomIsEnteredByPathOnly)
+{
+    // Scholomance: the chamber one wall over is near in a straight line and a long walk away.
+    EXPECT_FALSE(InBossRoom(false, false, true, false));
+    EXPECT_TRUE(InBossRoom(false, true, true, false));
+}
+
+TEST(DungeonClearBossRoomTest, OutsideTheWindowTheRoomIsLeft)
+{
+    EXPECT_FALSE(InBossRoom(true, false, false, false));
+}
+
+TEST(DungeonClearBossRoomTest, ARaidIsAskedByPathEveryTime)
+{
+    EXPECT_FALSE(InBossRoom(true, false, true, /*raid*/ true));
+    EXPECT_TRUE(InBossRoom(true, true, true, /*raid*/ true));
+}
+
+TEST(DungeonClearBossRoomTest, TheWindowReachesTheStandSpotOfThePackBeingPulled)
+{
+    EXPECT_FLOAT_EQ(RoomWindow(30.0f, 36.0f, 4.0f, -1.0f), 40.0f);
+    EXPECT_FLOAT_EQ(RoomWindow(30.0f, 36.0f, 4.0f, 23.0f), 40.0f);
+    // A stand spot at the window's very edge, and one beyond it.
+    EXPECT_FLOAT_EQ(RoomWindow(30.0f, 36.0f, 4.0f, 40.0f), 44.0f);
+    EXPECT_FLOAT_EQ(RoomWindow(30.0f, 36.0f, 4.0f, 50.0f), 54.0f);
+}
+
+TEST(DungeonClearBossRoomTest, AWalkToAndFroStillRunsTheGiveUpClock)
+{
+    // Ten seconds near the boss, ten on the detour, over and over, one pack left.
+    RoomClearStages s;
+    bool in = false;
+    RoomClearStage last = RoomClearStage::Clearing;
+    for (std::uint32_t t = 1000; t <= 45000; t += 500)
+    {
+        bool const byPath = (t / 10000) % 2 == 0;
+        in = InBossRoom(in, byPath, /*insideWindow*/ true, /*raid*/ false);
+        if (!in)
+        {
+            s.first = {};
+            s.second = {};
+            continue;
+        }
+        last = StepRoomClearStages(s, 4, /*inRoom*/ true, /*busy*/ false, t, 30000);
+    }
+    EXPECT_EQ(last, RoomClearStage::Oversize);
+    EXPECT_TRUE(s.gaveUp);
+}
+
 TEST(DungeonClearRoomClearStagesTest, ProgressAfterTheFirstTimeoutNeverReachesFinal)
 {
     // The Emperor run: seven packs fell after the give-up, one drop every ~20s.
