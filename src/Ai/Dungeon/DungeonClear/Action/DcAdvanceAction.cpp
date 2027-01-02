@@ -1078,16 +1078,23 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
     // at the ceiling. They are let go for the question and taken back when the answer
     // is not to go on without them.
     DcRunState& run = DcRun::Of(context);
-    DcPartyState::FarHealers farHealers;
+    std::vector<Player*> farHealers;
+    std::string farHealerNames;
+    std::uint32_t livingHealers = 0;
     std::vector<ObjectGuid> const letGoBefore = run.farHealersLetGo;
     if (waitIn.timeoutMs && waitIn.waitedMs >= waitIn.timeoutMs && bot->GetMap() && bot->GetMap()->IsRaid() &&
         !DcRezRecovery::IsPending(bot))
     {
-        farHealers = DcPartyState::FindFarHealers(bot);
-        if (DcPartyWaitDecision::MayLeaveFarHealers(true, farHealers.livingHealers,
-                                                    static_cast<std::uint32_t>(farHealers.guids.size())))
+        livingHealers = DcPartyState::FindFarHealers(bot, farHealers);
+        if (DcPartyWaitDecision::MayLeaveFarHealers(true, livingHealers,
+                                                    static_cast<std::uint32_t>(farHealers.size())))
         {
-            run.farHealersLetGo = farHealers.guids;
+            run.farHealersLetGo.clear();
+            for (Player* const healer : farHealers)
+            {
+                run.farHealersLetGo.push_back(healer->GetGUID());
+                farHealerNames += (farHealerNames.empty() ? "" : ", ") + healer->GetName();
+            }
             waitIn.onlyFarHealersShort = DcPartyState::IsPartyReady(
                 bot, rest, DcPartyWaitDecision::kRegroupMaxYards, nullptr, DcPartyWaitDecision::kRegroupMaxYards);
         }
@@ -1170,8 +1177,8 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
             LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] between-pulls wait going on after {} ticks / {}ms without {} of {} healers, "
                      "farther than {:.0f}yd and not coming ({}); each counts again once near the tank",
-                     bot->GetName(), appr.partyNotReadyTicks, waitIn.waitedMs, farHealers.guids.size(),
-                     farHealers.livingHealers, DcPartyWaitDecision::kRegroupMaxYards, farHealers.names);
+                     bot->GetName(), appr.partyNotReadyTicks, waitIn.waitedMs, farHealers.size(),
+                     livingHealers, DcPartyWaitDecision::kRegroupMaxYards, farHealerNames);
         }
         else if (verdict.reason == DcPartyWaitDecision::Reason::MixedHold)
         {

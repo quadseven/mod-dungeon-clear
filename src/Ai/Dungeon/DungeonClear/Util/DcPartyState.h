@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "DcPartyWaitDecision.h"
-#include "ObjectGuid.h"
 #include "DcRestFloorDecision.h"
 
 class AiObjectContext;
@@ -196,14 +195,8 @@ public:
     static void WaiveStragglers(DcRunState& run, std::uint32_t nowMs);
 
     // The living bot healers in the leader's instance farther than kRegroupMaxYards
-    // from it, and how many living healers there are in all.
-    struct FarHealers
-    {
-        std::vector<ObjectGuid> guids;
-        std::string names;
-        std::uint32_t livingHealers = 0;
-    };
-    static FarHealers FindFarHealers(Player* bot);
+    // from it. Returns how many living healers there are in all.
+    static std::uint32_t FindFarHealers(Player* bot, std::vector<Player*>& far);
 
     // IsPartyReady / DescribePartyNotReady against a RestGate: the same walk,
     // with per-member floors when the gate is `scaled`. Every caller that got a
