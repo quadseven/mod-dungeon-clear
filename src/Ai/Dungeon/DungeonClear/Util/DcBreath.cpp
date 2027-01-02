@@ -14,6 +14,7 @@
 #include "Player.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 namespace

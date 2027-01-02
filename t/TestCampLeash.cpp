@@ -14,6 +14,7 @@
 #include "Ai/Dungeon/DungeonClear/Data/ScriptedPullRegistry.h"
 #include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcCampLeashDecision.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRestFloorDecision.h"
 #include "DcSourceScan.h"
 
 // The tank's camp leash in an ordinary camp fight (DcCampLeashDecision.h).
@@ -575,4 +576,112 @@ TEST(DcCampLeashWiring, ArmedWhereAPullHandsOverAndReadByTheTrigger)
     std::string const trig = DcSourceScan::StripComments(
         DcSourceScan::ReadFile(root / "Trigger/DungeonClearTriggers.cpp"));
     EXPECT_NE(trig.find("campLeash.armed"), std::string::npos);
+}
+
+// A raid beside a crowd that nobody pulled. The leash is the same, but it holds the whole
+// raid, and a beaten member does not let the tank go: a raid has other tanks for that.
+TEST(DcCampLeashRaid, HoldsOnlyWhereACrowdStandsAround)
+{
+    unsigned const bound = DcRestFloorDecision::kRaidPackThirds;
+    EXPECT_TRUE(DcCampLeash::Applies(/*raid*/ true, /*sweepMap*/ false, bound + 1));
+    EXPECT_FALSE(DcCampLeash::Applies(true, false, bound));
+    EXPECT_FALSE(DcCampLeash::Applies(true, true, 0));
+}
+
+TEST(DcCampLeashRaid, APartyIsAskedAboutItsMapAlone)
+{
+    EXPECT_TRUE(DcCampLeash::Applies(false, true, 0));
+    EXPECT_FALSE(DcCampLeash::Applies(false, false, 1000));
+}
+
+TEST(DcCampLeashRaid, ABeatenMemberDoesNotLetTheTankGo)
+{
+    for (bool raid : {true, false})
+    {
+        DcCampLeash::State s = DcCampLeash::Arm(0, true, raid);
+        DcCampLeash::Inputs in = Fight(500, 90.0f);
+        in.followerBeaten = true;
+        EXPECT_EQ(Step(s, in),
+                  raid ? DcCampLeash::Verdict::Hold : DcCampLeash::Verdict::Yield);
+    }
+}
+
+// Forty fight in a world whose steps can take seconds, and their fights are long.
+TEST(DcCampLeashRaid, ASlowWorldAndALongFightDoNotLetARaidGo)
+{
+    for (bool raid : {true, false})
+    {
+        DcCampLeash::State s = DcCampLeash::Arm(0, true, raid);
+        EXPECT_EQ(Step(s, Fight(7000, 90.0f)),
+                  raid ? DcCampLeash::Verdict::Hold : DcCampLeash::Verdict::FellGap);
+
+        s = DcCampLeash::Arm(0, true, raid);
+        DcCampLeash::Verdict v = DcCampLeash::Verdict::Hold;
+        float hp = 100.0f;
+        uint32 now = 0;
+        while (v == DcCampLeash::Verdict::Hold && now < 400000)
+            v = Step(s, Fight(now += 1000, hp -= 0.1f));
+        EXPECT_EQ(v, DcCampLeash::Verdict::FellTime);
+        EXPECT_EQ(now, raid ? 301000u : 121000u);
+    }
+}
+
+// Over five minutes a tank is thrown off its camp more often than in a party's two.
+TEST(DcCampLeashRaid, IsCalledHomeMoreOftenBeforeItFalls)
+{
+    for (bool raid : {true, false})
+    {
+        DcCampLeash::State s = DcCampLeash::Arm(0, true, raid);
+        int calls = 0;
+        while (calls < 100 && DcCampLeash::MayRecall(s))
+            ++calls;
+        EXPECT_EQ(calls, raid ? 20 : 8);
+        EXPECT_FALSE(s.armed);
+    }
+}
+
+// But a fight after a pause is another fight, in a raid too.
+TEST(DcCampLeashRaid, FallsAfterALongPause)
+{
+    DcCampLeash::State s = DcCampLeash::Arm(0, true, true);
+    EXPECT_EQ(Step(s, Fight(16000, 90.0f)), DcCampLeash::Verdict::FellGap);
+}
+
+TEST(DcCampLeashRaid, TheWholeRaidIsHeldAsLongAsTheTank)
+{
+    DcPullContext pull;
+    pull.Transition(DcPullPhase::Engage, 1000);
+    pull.ArmCampLeash(Position(1.0f, 2.0f, 3.0f), true, 1000, /*raid*/ true);
+    EXPECT_TRUE(pull.HoldsRaidAtCamp());
+    EXPECT_FALSE(pull.AnchoredCampFight());
+    // The enemies lose no health for too long: tank and members are free together.
+    EXPECT_EQ(Step(pull.campLeash, Fight(2000, 90.0f)), DcCampLeash::Verdict::Hold);
+    EXPECT_TRUE(pull.HoldsRaidAtCamp());
+    DcCampLeash::Verdict v = DcCampLeash::Verdict::Hold;
+    for (uint32 now = 3000; now <= 2000 + DcCampLeash::STALL_MS + 2000 &&
+                            v == DcCampLeash::Verdict::Hold; now += 1000)
+        v = Step(pull.campLeash, Fight(now, 90.0f));
+    EXPECT_EQ(v, DcCampLeash::Verdict::FellStalled);
+    EXPECT_FALSE(pull.HoldsRaidAtCamp());
+}
+
+TEST(DcCampLeashRaid, NoOtherFightHoldsTheMembers)
+{
+    DcPullContext pull;
+    EXPECT_FALSE(pull.HoldsRaidAtCamp());
+    pull.Transition(DcPullPhase::Engage, 1000);
+    pull.ArmCampLeash(Position(1.0f, 2.0f, 3.0f), true, 1000);  // a party's
+    EXPECT_FALSE(pull.HoldsRaidAtCamp());
+    pull.ArmCampLeash(Position(1.0f, 2.0f, 3.0f), true, 1000, true);
+    pull.Transition(DcPullPhase::Idle, 2000);
+    EXPECT_FALSE(pull.HoldsRaidAtCamp());
+}
+
+TEST(DcCampLeashWiring, TheMembersHoldReadsTheRaidsLeash)
+{
+    std::string const sig = DcSourceScan::StripComments(DcSourceScan::ReadFile(
+        DcSourceScan::ModuleSrc() / "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.cpp"));
+    std::size_t const at = sig.find("LeaderScriptedPull(Player* bot)");
+    ASSERT_NE(at, std::string::npos);
+    EXPECT_LT(sig.find("HoldsRaidAtCamp()", at), sig.find("return &pull;", at));
 }

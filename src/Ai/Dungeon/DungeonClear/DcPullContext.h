@@ -157,9 +157,11 @@ struct DcPullContext
                                                  // DcCampLeashDecision.h). Armed only
                                                  // where a pull hands its fight to
                                                  // stock combat, dropped by
-                                                 // every phase change. Holds no
-                                                 // follower, so AnchoredCampFight
-                                                 // does not read it.
+                                                 // every phase change. Holds a
+                                                 // raid's members too
+                                                 // (HoldsRaidAtCamp), a party's
+                                                 // never, so AnchoredCampFight does
+                                                 // not read it.
     float       scriptedReturnBest = 0.0f;       // closest the tank has been to the
                                                  // camp on the CURRENT scripted
                                                  // drag-back. A ratchet: the drag
@@ -615,11 +617,18 @@ struct DcPullContext
     // hold that survives Engage and the assist stand-downs all key on this.
     bool AnchoredCampFight() const { return scriptedStage >= 0 || roomCampFight; }
 
+    // A raid's camp fight beside a crowd: the members keep to the camp as long as the
+    // tank's leash holds, and are free the moment it falls.
+    bool HoldsRaidAtCamp() const
+    {
+        return phase == DcPullPhase::Engage && campLeash.armed && campLeash.raid;
+    }
+
     // Arm the tank's own leash. After the change to Engage, which drops it.
-    void ArmCampLeash(Position const& at, bool arrived, uint32 nowMs)
+    void ArmCampLeash(Position const& at, bool arrived, uint32 nowMs, bool raid = false)
     {
         campLeashAt = at;
-        campLeash = DcCampLeash::Arm(nowMs, arrived);
+        campLeash = DcCampLeash::Arm(nowMs, arrived, raid);
         scriptedRecall = false;
         scriptedRecallBest = 0.0f;
     }

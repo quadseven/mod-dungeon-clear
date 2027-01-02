@@ -62,6 +62,7 @@
 #include "ServerFacade.h"
 #include "Timer.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
 #include "Ai/Dungeon/DungeonClear/Data/RoomAggroRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
@@ -777,11 +778,10 @@ bool DcPullPlanner::RaidMayStopShort(Player* bot, Position const& camp, float ne
 // The weight, in thirds of an elite, of every living hostile around a raid's leader
 // that is not fighting yet. See DcRestFloorDecision::RaidCrowdNear. Read fresh, not from
 // the value: it is asked in the first moment of a fight.
-static uint32 RaidCrowdThirds(Player* bot)
+uint32 DcPullPlanner::RaidCrowdThirds(Player* bot, float yards)
 {
-    float const yards = DcRestFloorDecision::kRaidCrowdYards;
     uint32 thirds = 0;
-    for (DcFormation::CrowdSpot const& s : DcPullPlanner::RaidIdleHostiles(bot, yards))
+    for (DcFormation::CrowdSpot const& s : RaidIdleHostiles(bot, yards))
         if (bot->GetExactDist2d(s.x, s.y) <= yards &&
             std::abs(bot->GetPositionZ() - s.z) <= DcRestFloorDecision::kRaidCrowdHeight)
             thirds += s.thirds;
@@ -924,7 +924,7 @@ void DcPullPlanner::UpdateDynamicPullMode(PlayerbotAI* botAI, AiObjectContext* c
             for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
                 bossMet = bossMet || isBoss(ref->GetOther(bot));
             if (!bossMet)
-                crowdThirds = RaidCrowdThirds(bot);
+                crowdThirds = RaidCrowdThirds(bot, DcRestFloorDecision::kRaidCrowdYards);
         }
         bool const crowdNear = DcRestFloorDecision::RaidCrowdNear(raid, justMet, crowdThirds);
         if (DungeonClearMath::ShouldAdvanceUnclassifiedAggro(

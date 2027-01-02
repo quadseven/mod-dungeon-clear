@@ -62,6 +62,9 @@ public:
     // Every living hostile within `yards` of a raid's bot that is not fighting yet.
     static std::vector<DcFormation::CrowdSpot> RaidIdleHostiles(Player* bot, float yards);
 
+    // Their weight in thirds of an elite, on the floor the bot stands on.
+    static uint32 RaidCrowdThirds(Player* bot, float yards);
+
     // Whether the head of a pull may stop where it stands, short of `camp`, which a raid
     // wants `need` yards clear. See DcFormation::MayStopShort. True outside raids.
     static bool RaidMayStopShort(Player* bot, Position const& camp, float need);

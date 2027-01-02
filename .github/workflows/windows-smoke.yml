@@ -238,4 +238,5 @@ jobs:
             echo "::error::object path layout changed; check 'ninja -t targets all'"
             exit 1
           fi
-          ninja -C build "${OBJS[@]}"
+          # -k 0: name every file that does not compile, not the first alone.
+          ninja -C build -k 0 "${OBJS[@]}"

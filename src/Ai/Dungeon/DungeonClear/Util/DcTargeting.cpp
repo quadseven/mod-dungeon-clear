@@ -59,6 +59,7 @@
 #include "Timer.h"
 #include "Util/DcPlayerbotsConfig.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "Ai/Dungeon/DungeonClear/Data/BossPullbackRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DcNeverTargetRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Data/DcTargetExclusionRegistry.h"
